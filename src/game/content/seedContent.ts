@@ -1,0 +1,91 @@
+import type { GameData, GeneratedContent } from "../state/gameTypes";
+
+export const seedContent: GeneratedContent[] = [
+  {
+    id: "technique_basic_breathing",
+    type: "technique",
+    name: "小聚灵诀",
+    realmRequired: "炼气一层",
+    rarity: "common",
+    cultivationGain: 5,
+    spiritStoneGain: 0,
+    sideEffects: [],
+    description: "最基础的吐纳功法，适合刚踏入仙途的人。",
+    source: "seed",
+    createdAtDraw: 0,
+    timesDrawn: 0,
+    enabled: true,
+  },
+  {
+    id: "material_qingling_grass",
+    type: "material",
+    name: "青灵草",
+    realmRequired: "炼气一层",
+    rarity: "common",
+    sellValue: 12,
+    description: "蕴含微弱木灵气的常见灵草。",
+    source: "seed",
+    createdAtDraw: 0,
+    timesDrawn: 0,
+    enabled: true,
+  },
+  {
+    id: "material_dew_crystal",
+    type: "material",
+    name: "凝露晶",
+    realmRequired: "炼气一层",
+    rarity: "common",
+    sellValue: 14,
+    description: "由清晨灵露凝结而成的透明晶体。",
+    source: "seed",
+    createdAtDraw: 0,
+    timesDrawn: 0,
+    enabled: true,
+  },
+  {
+    id: "recipe_ningqi_pill",
+    type: "pill_recipe",
+    name: "凝气丹方",
+    realmRequired: "炼气一层",
+    rarity: "common",
+    ingredients: [
+      { id: "material_qingling_grass", count: 2 },
+      { id: "material_dew_crystal", count: 1 },
+    ],
+    successRate: 75,
+    result: {
+      name: "凝气丹",
+      effectType: "cultivationSpeed",
+      effectValue: 20,
+      durationCultivations: 20,
+    },
+    description: "服用后可短暂提升吐纳效率。",
+    source: "seed",
+    createdAtDraw: 0,
+    timesDrawn: 0,
+    enabled: true,
+  },
+];
+
+export function createInitialGameData(): GameData {
+  return {
+    player: {
+      realm: "炼气一层",
+      cultivation: 0,
+      spiritStones: 300,
+      meridianDamageCultivations: 0,
+    },
+    inventory: {
+      ownedTechniqueIds: ["technique_basic_breathing"],
+      equippedTechniqueIds: ["technique_basic_breathing"],
+      materialCounts: {},
+      recipeIds: [],
+      techniqueFragments: {},
+      recipePages: {},
+    },
+    activeEffects: [],
+    generatedContent: seedContent,
+    drawCount: 0,
+    logs: ["你在山脚草庐中醒来，身边只有一本《小聚灵诀》。"],
+  };
+}
