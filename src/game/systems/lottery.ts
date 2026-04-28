@@ -1,6 +1,5 @@
 import {
   contentTypeLabels,
-  getLotteryCost,
   getNewDiscoveryChance,
   lotteryPools,
   rarityLabels,
@@ -13,12 +12,11 @@ import type {
   GameData,
   GeneratedContent,
   LotteryPoolId,
-  Material,
   Rarity,
 } from "../state/gameTypes";
 import { generateValidatedContent } from "../ai/generateContent";
 import { getContentCandidates } from "./contentPool";
-import { chooseWeighted, pickOne, randomInt, rollPercent } from "./random";
+import { chooseWeighted, pickOne, rollPercent } from "./random";
 
 function markDrawn(content: GeneratedContent): GeneratedContent {
   return {
@@ -42,17 +40,6 @@ function upsertContent(state: GameData, content: GeneratedContent): GameData {
   };
 }
 
-function getMaterialSampleCount(material: Material): number {
-  if (material.rarity === "common") return randomInt(3, 5);
-  if (material.rarity === "uncommon") return randomInt(2, 3);
-  if (material.rarity === "rare") return randomInt(1, 2);
-  return 1;
-}
-
-export function getCurrentLotteryCost(state: GameData, poolId: LotteryPoolId): number {
-  return getLotteryCost(state.player.realm, poolId, state.poolDrawCounts[poolId] ?? 0);
-}
-
 function grantReward(
   state: GameData,
   reward: GeneratedContent,
@@ -62,7 +49,7 @@ function grantReward(
 ): { state: GameData; result: DrawResult } {
   let nextState = state;
   let finalDiscoveryState = discoveryState;
-  let extraMessage = "";
+  let compensationSpiritStones = 0;
 
   if (reward.type === "technique") {
     if (state.inventory.ownedTechniqueIds.includes(reward.id)) {
@@ -77,43 +64,28 @@ function grantReward(
           },
         },
       };
-      extraMessage = "，转化为功法感悟";
     } else {
       nextState = {
         ...state,
         inventory: {
           ...state.inventory,
           ownedTechniqueIds: [...state.inventory.ownedTechniqueIds, reward.id],
-          equippedTechniqueIds: state.inventory.equippedTechniqueIds.includes(reward.id)
-            ? state.inventory.equippedTechniqueIds
-            : [...state.inventory.equippedTechniqueIds, reward.id],
-          techniqueLevels: {
-            ...state.inventory.techniqueLevels,
-            [reward.id]: 1,
-          },
         },
       };
     }
   }
 
   if (reward.type === "material") {
-    const alreadyDiscovered = state.inventory.discoveredMaterialIds.includes(reward.id);
-    if (alreadyDiscovered) finalDiscoveryState = "duplicate";
-    const sampleCount = alreadyDiscovered ? 1 : getMaterialSampleCount(reward);
     nextState = {
       ...state,
       inventory: {
         ...state.inventory,
-        discoveredMaterialIds: alreadyDiscovered
-          ? state.inventory.discoveredMaterialIds
-          : [...state.inventory.discoveredMaterialIds, reward.id],
         materialCounts: {
           ...state.inventory.materialCounts,
-          [reward.id]: (state.inventory.materialCounts[reward.id] ?? 0) + sampleCount,
+          [reward.id]: (state.inventory.materialCounts[reward.id] ?? 0) + 1,
         },
       },
     };
-    extraMessage = alreadyDiscovered ? "，获得少量样品" : `，获得样品 x${sampleCount}`;
   }
 
   if (reward.type === "pill_recipe") {
@@ -129,49 +101,26 @@ function grantReward(
           },
         },
       };
-      extraMessage = "，转化为丹方心得";
     } else {
       nextState = {
         ...state,
         inventory: {
           ...state.inventory,
           recipeIds: [...state.inventory.recipeIds, reward.id],
-          recipeLevels: {
-            ...state.inventory.recipeLevels,
-            [reward.id]: 1,
-          },
         },
       };
     }
   }
 
-  if (reward.type === "spirit_vein") {
-    if (state.inventory.spiritVeinIds.includes(reward.id)) {
-      finalDiscoveryState = "duplicate";
-      nextState = {
-        ...state,
-        inventory: {
-          ...state.inventory,
-          spiritVeinLevels: {
-            ...state.inventory.spiritVeinLevels,
-            [reward.id]: (state.inventory.spiritVeinLevels[reward.id] ?? 1) + 1,
-          },
-        },
-      };
-      extraMessage = "，灵脉等级 +1";
-    } else {
-      nextState = {
-        ...state,
-        inventory: {
-          ...state.inventory,
-          spiritVeinIds: [...state.inventory.spiritVeinIds, reward.id],
-          spiritVeinLevels: {
-            ...state.inventory.spiritVeinLevels,
-            [reward.id]: 1,
-          },
-        },
-      };
-    }
+  if (finalDiscoveryState === "duplicate" && reward.type !== "material") {
+    compensationSpiritStones = Math.floor(cost * 0.2);
+    nextState = {
+      ...nextState,
+      player: {
+        ...nextState.player,
+        spiritStones: nextState.player.spiritStones + compensationSpiritStones,
+      },
+    };
   }
 
   const label =
@@ -179,8 +128,10 @@ function grantReward(
       ? "新发现"
       : finalDiscoveryState === "known"
         ? "已知机缘"
-        : "重复感悟";
-  const message = `${label}：${reward.name}${extraMessage}。`;
+        : "重复获得";
+  const message = `${label}：${reward.name}${
+    compensationSpiritStones > 0 ? `，转化补偿 ${compensationSpiritStones} 灵石` : ""
+  }。`;
 
   return {
     state: nextState,
@@ -189,6 +140,7 @@ function grantReward(
       discoveryState: finalDiscoveryState,
       poolId,
       cost,
+      compensationSpiritStones,
       message,
     },
   };
@@ -197,13 +149,12 @@ function grantReward(
 async function drawOneFromPaidState(
   state: GameData,
   poolId: LotteryPoolId,
-  cost: number,
 ): Promise<GameActionResult> {
   const pool = lotteryPools[poolId];
   const rarity = chooseWeighted<Rarity>(rarityWeights);
   const contentType = pool.contentType;
   const candidates = getContentCandidates(state, contentType, rarity);
-  const newChance = poolId === "spirit_vein" ? 45 : getNewDiscoveryChance(candidates.length);
+  const newChance = getNewDiscoveryChance(candidates.length);
   const shouldDiscover = rollPercent(newChance);
 
   let reward: GeneratedContent | undefined;
@@ -243,7 +194,7 @@ async function drawOneFromPaidState(
 
   const drawnReward = markDrawn(reward);
   nextState = upsertContent(nextState, drawnReward);
-  const granted = grantReward(nextState, drawnReward, discoveryState, poolId, cost);
+  const granted = grantReward(nextState, drawnReward, discoveryState, poolId, pool.cost);
 
   return {
     state: {
@@ -259,30 +210,19 @@ export async function drawLottery(
   poolId: LotteryPoolId,
 ): Promise<GameActionResult> {
   const pool = lotteryPools[poolId];
-  const cost = getCurrentLotteryCost(state, poolId);
 
-  if (pool.resource === "spiritStones" && state.player.spiritStones < cost) {
-    return { state, message: `灵石不足，${pool.name}需要 ${cost} 灵石。` };
-  }
-
-  if (pool.resource === "cultivation" && state.player.cultivation < cost) {
-    return { state, message: `修为不足，${pool.name}需要 ${cost} 修为。` };
+  if (state.player.spiritStones < pool.cost) {
+    return { state, message: `灵石不足，${pool.name}需要 ${pool.cost} 灵石。` };
   }
 
   const paidState: GameData = {
     ...state,
     drawCount: state.drawCount + 1,
-    poolDrawCounts: {
-      ...state.poolDrawCounts,
-      [poolId]: (state.poolDrawCounts[poolId] ?? 0) + 1,
-    },
     player: {
       ...state.player,
-      spiritStones:
-        pool.resource === "spiritStones" ? state.player.spiritStones - cost : state.player.spiritStones,
-      cultivation: pool.resource === "cultivation" ? state.player.cultivation - cost : state.player.cultivation,
+      spiritStones: state.player.spiritStones - pool.cost,
     },
   };
 
-  return drawOneFromPaidState(paidState, poolId, cost);
+  return drawOneFromPaidState(paidState, poolId);
 }

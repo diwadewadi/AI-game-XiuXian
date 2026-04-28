@@ -1,6 +1,6 @@
 import type { GameData } from "../state/gameTypes";
 
-const saveKey = "xiuxian.v2.prototype.save";
+const saveKey = "xiuxian.v2.save";
 
 export function loadLocalSave(): GameData | null {
   const raw = localStorage.getItem(saveKey);

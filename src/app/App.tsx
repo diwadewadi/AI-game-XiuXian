@@ -2,7 +2,6 @@ import { AlchemyPanel } from "../ui/components/AlchemyPanel";
 import { CultivationPanel } from "../ui/components/CultivationPanel";
 import { LotteryPanel } from "../ui/components/LotteryPanel";
 import { PlayerStatus } from "../ui/components/PlayerStatus";
-import { SpiritVeinPanel } from "../ui/components/SpiritVeinPanel";
 import { TechniquePanel } from "../ui/components/TechniquePanel";
 import { useGameStore } from "../game/state/gameStore";
 
@@ -15,7 +14,7 @@ export function App() {
       <header className="topbar">
         <div>
           <h1>修仙原型</h1>
-          <p>单点击资源循环 V2</p>
+          <p>AI 动态机缘池 V1</p>
         </div>
         <button className="ghost-button" type="button" onClick={resetGame}>
           重开
@@ -27,7 +26,6 @@ export function App() {
         <CultivationPanel />
         <LotteryPanel />
         <TechniquePanel />
-        <SpiritVeinPanel />
         <AlchemyPanel />
 
         <section className="panel log-panel">

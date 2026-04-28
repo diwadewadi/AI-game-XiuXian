@@ -52,27 +52,14 @@ export const pillRecipeSchema = baseContentSchema.extend({
   successRate: z.number().min(1).max(100),
   result: z.object({
     name: z.string().min(1),
-    effectType: z.enum([
-      "cultivationSpeed",
-      "alchemySuccess",
-      "breakthroughChance",
-      "materialDiscount",
-      "techniqueDiscount",
-      "recipeDiscount",
-    ]),
+    effectType: z.enum(["cultivationSpeed", "spiritStoneSpeed"]),
     effectValue: z.number().min(1),
     durationCultivations: z.number().int().min(1),
   }),
-});
-
-export const spiritVeinSchema = baseContentSchema.extend({
-  type: z.literal("spirit_vein"),
-  spiritStoneBonus: z.number().min(1),
 });
 
 export const generatedContentSchema = z.discriminatedUnion("type", [
   techniqueSchema,
   materialSchema,
   pillRecipeSchema,
-  spiritVeinSchema,
 ]);

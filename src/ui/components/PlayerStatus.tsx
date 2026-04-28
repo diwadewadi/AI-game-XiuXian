@@ -1,22 +1,11 @@
 import { realmConfig } from "../../game/content/balance";
 import { useGameStore } from "../../game/state/gameStore";
-import {
-  getCultivationGainPreview,
-  getSpiritStoneGainPreview,
-  getSpiritVeinStoneBonus,
-  getTechniqueCultivationBonus,
-} from "../../game/systems/cultivation";
 
 export function PlayerStatus() {
   const player = useGameStore((state) => state.player);
-  const gameState = useGameStore((state) => state);
-  const permanentEffects = useGameStore((state) => state.permanentEffects);
+  const activeEffects = useGameStore((state) => state.activeEffects);
   const target = realmConfig[player.realm].breakthroughCultivation;
   const progress = Math.min(100, (player.cultivation / target) * 100);
-  const cultivationGain = getCultivationGainPreview(gameState);
-  const spiritStoneGain = getSpiritStoneGainPreview(gameState);
-  const techniqueBonus = getTechniqueCultivationBonus(gameState);
-  const veinBonus = getSpiritVeinStoneBonus(gameState);
 
   return (
     <section className="panel">
@@ -37,27 +26,15 @@ export function PlayerStatus() {
         </div>
         <div className="stat-row">
           <span className="muted">灵石</span>
-          <span className="value">{Math.floor(player.spiritStones)}</span>
+          <span className="value">{player.spiritStones}</span>
         </div>
         <div className="stat-row">
-          <span className="muted">本次修为</span>
-          <span className="value">+{cultivationGain.toFixed(1)}</span>
+          <span className="muted">经脉受损</span>
+          <span className="value">{player.meridianDamageCultivations} 次</span>
         </div>
         <div className="stat-row">
-          <span className="muted">本次灵石</span>
-          <span className="value">+{spiritStoneGain.toFixed(1)}</span>
-        </div>
-        <div className="stat-row">
-          <span className="muted">功法修为加成</span>
-          <span className="value">+{techniqueBonus.toFixed(0)}%</span>
-        </div>
-        <div className="stat-row">
-          <span className="muted">灵脉灵石加成</span>
-          <span className="value">+{veinBonus.toFixed(0)}%</span>
-        </div>
-        <div className="stat-row">
-          <span className="muted">丹药修为加成</span>
-          <span className="value">+{(permanentEffects.cultivationSpeed ?? 0).toFixed(1)}%</span>
+          <span className="muted">生效丹药</span>
+          <span className="value">{activeEffects.length}</span>
         </div>
       </div>
     </section>

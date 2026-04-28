@@ -1,37 +1,10 @@
-import type { EffectType, GameActionResult, GameData, PillRecipe } from "../state/gameTypes";
-import { rollPercent } from "./random";
-
-export const effectTypeLabels: Record<EffectType, string> = {
-  cultivationSpeed: "修为收益",
-  alchemySuccess: "炼丹成功率",
-  breakthroughChance: "突破成功率",
-  materialDiscount: "材料价格",
-  techniqueDiscount: "功法升级费用",
-  recipeDiscount: "丹方升级费用",
-};
-
-function getIngredientNeeds(recipe: PillRecipe): Record<string, number> {
-  return recipe.ingredients.reduce<Record<string, number>>((needs, ingredient) => {
-    needs[ingredient.id] = (needs[ingredient.id] ?? 0) + ingredient.count;
-    return needs;
-  }, {});
-}
+import type { ActiveEffect, GameActionResult, GameData, PillRecipe } from "../state/gameTypes";
+import { randomInt, rollPercent } from "./random";
 
 function canBrew(state: GameData, recipe: PillRecipe): boolean {
-  const needs = getIngredientNeeds(recipe);
-  return Object.entries(needs).every(
-    ([id, count]) => (state.inventory.materialCounts[id] ?? 0) >= count,
+  return recipe.ingredients.every(
+    (ingredient) => (state.inventory.materialCounts[ingredient.id] ?? 0) >= ingredient.count,
   );
-}
-
-function getRecipeLevel(state: GameData, recipeId: string): number {
-  return state.inventory.recipeLevels[recipeId] ?? 1;
-}
-
-export function getEffectiveRecipeSuccessRate(state: GameData, recipe: PillRecipe): number {
-  const recipeLevel = getRecipeLevel(state, recipe.id);
-  const permanentBonus = state.permanentEffects.alchemySuccess ?? 0;
-  return Math.min(98, recipe.successRate + (recipeLevel - 1) * 2 + permanentBonus);
 }
 
 export function brewPill(state: GameData, recipeId: string): GameActionResult {
@@ -48,9 +21,8 @@ export function brewPill(state: GameData, recipeId: string): GameActionResult {
   }
 
   const materialCounts = { ...state.inventory.materialCounts };
-  const needs = getIngredientNeeds(recipe);
-  for (const [id, count] of Object.entries(needs)) {
-    materialCounts[id] = (materialCounts[id] ?? 0) - count;
+  for (const ingredient of recipe.ingredients) {
+    materialCounts[ingredient.id] -= ingredient.count;
   }
 
   const baseState: GameData = {
@@ -61,35 +33,40 @@ export function brewPill(state: GameData, recipeId: string): GameActionResult {
     },
   };
 
-  const successRate = getEffectiveRecipeSuccessRate(state, recipe);
-  if (!rollPercent(successRate)) {
+  if (!rollPercent(recipe.successRate)) {
+    const residue = randomInt(3, 8);
     return {
-      state: baseState,
-      message: `炼丹失败，材料已经消耗。当前成功率 ${successRate.toFixed(0)}%。`,
+      state: {
+        ...baseState,
+        player: {
+          ...baseState.player,
+          spiritStones: baseState.player.spiritStones + residue,
+        },
+      },
+      message: `炼丹失败，只卖出残丹换得 ${residue} 灵石。`,
     };
   }
 
-  const pillCount = state.consumedPills[recipe.result.name] ?? 0;
-  const recipeLevel = getRecipeLevel(state, recipe.id);
-  const levelBonus = 1 + Math.floor((recipeLevel - 1) / 3) * 0.08;
-  const actualValue = (recipe.result.effectValue * levelBonus) / Math.sqrt(pillCount + 1);
-  const effectType = recipe.result.effectType;
-  const nextPermanentEffects = {
-    ...baseState.permanentEffects,
-    [effectType]: (baseState.permanentEffects[effectType] ?? 0) + actualValue,
+  const greatSuccess = rollPercent(10);
+  const activeEffect: ActiveEffect = {
+    id: `${recipe.id}_${Date.now()}`,
+    sourceName: recipe.result.name,
+    effectType: recipe.result.effectType,
+    effectValue: greatSuccess
+      ? Math.round(recipe.result.effectValue * 1.2)
+      : recipe.result.effectValue,
+    remainingCultivations: greatSuccess
+      ? Math.round(recipe.result.durationCultivations * 1.2)
+      : recipe.result.durationCultivations,
   };
 
   return {
     state: {
       ...baseState,
-      permanentEffects: nextPermanentEffects,
-      consumedPills: {
-        ...baseState.consumedPills,
-        [recipe.result.name]: pillCount + 1,
-      },
+      activeEffects: [...baseState.activeEffects, activeEffect],
     },
-    message: `炼成${recipe.result.name}，永久${effectTypeLabels[effectType]} ${
-      effectType.includes("Discount") ? "-" : "+"
-    }${actualValue.toFixed(2)}%。`,
+    message: `${greatSuccess ? "大成功！" : ""}炼成${recipe.result.name}，获得 ${activeEffect.effectValue}% ${
+      activeEffect.effectType === "cultivationSpeed" ? "修炼速度" : "灵石获取"
+    }加成，持续 ${activeEffect.remainingCultivations} 次修炼。`,
   };
 }
