@@ -2,6 +2,7 @@ import type { GeneratedContent } from "../state/gameTypes";
 import {
   getMaterialSellValueRange,
   getRecipeRange,
+  getSpiritVeinBonus,
   getTechniqueBudget,
 } from "./balance";
 import { generatedContentSchema } from "./schemas";
@@ -29,11 +30,8 @@ export function validateAndNormalizeContent(
 
   if (content.type === "technique") {
     const budget = getTechniqueBudget(content.realmRequired, content.rarity);
-    const maxStoneGain = Math.max(0, Math.floor(budget / 4));
-    content.spiritStoneGain = Math.floor(clamp(content.spiritStoneGain, 0, maxStoneGain));
-
-    const remainingBudget = Math.max(1, budget - content.spiritStoneGain * 4);
-    content.cultivationGain = Math.floor(clamp(content.cultivationGain, 1, remainingBudget));
+    content.spiritStoneGain = 0;
+    content.cultivationGain = Math.floor(clamp(content.cultivationGain, 1, budget));
   }
 
   if (content.type === "material") {
@@ -47,15 +45,17 @@ export function validateAndNormalizeContent(
       clamp(content.successRate, range.successRateMin, range.successRateMax),
     );
     content.result.effectValue = Math.floor(
-      clamp(content.result.effectValue, range.effectMin, range.effectMax),
+      clamp(content.result.effectValue, Math.max(1, Math.round(range.effectMin / 12)), Math.max(2, Math.round(range.effectMax / 12))),
     );
-    content.result.durationCultivations = Math.floor(
-      clamp(content.result.durationCultivations, range.durationMin, range.durationMax),
-    );
+    content.result.durationCultivations = 1;
     content.ingredients = content.ingredients.slice(0, 4).map((ingredient) => ({
       id: ingredient.id,
       count: Math.floor(clamp(ingredient.count, 1, 5)),
     }));
+  }
+
+  if (content.type === "spirit_vein") {
+    content.spiritStoneBonus = getSpiritVeinBonus(content.rarity);
   }
 
   return content;

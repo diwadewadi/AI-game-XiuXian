@@ -1,11 +1,17 @@
 import { create } from "zustand";
 import { clearLocalSave, loadLocalSave, saveLocalGame } from "../save/saveLocal";
 import { createInitialGameData } from "../content/seedContent";
-import type { GameActionResult, GameData, LotteryPoolId, Material } from "./gameTypes";
+import type { GameActionResult, GameData, LotteryPoolId } from "./gameTypes";
 import { cultivate as cultivateSystem } from "../systems/cultivation";
 import { drawLottery } from "../systems/lottery";
 import { breakthrough as breakthroughSystem } from "../systems/breakthrough";
 import { brewPill } from "../systems/alchemy";
+import {
+  buyMaterial as buyMaterialSystem,
+  upgradeRecipe as upgradeRecipeSystem,
+  upgradeSpiritVein as upgradeSpiritVeinSystem,
+  upgradeTechnique as upgradeTechniqueSystem,
+} from "../systems/progression";
 
 type GameStore = GameData & {
   isDrawing: boolean;
@@ -14,7 +20,10 @@ type GameStore = GameData & {
   breakthrough: () => void;
   brew: (recipeId: string) => void;
   equipTechnique: (techniqueId: string) => void;
-  sellMaterial: (materialId: string) => void;
+  buyMaterial: (materialId: string) => void;
+  upgradeTechnique: (techniqueId: string) => void;
+  upgradeSpiritVein: (veinId: string) => void;
+  upgradeRecipe: (recipeId: string) => void;
   resetGame: () => void;
 };
 
@@ -32,7 +41,38 @@ function commitResult(result: GameActionResult): GameData {
 }
 
 function bootState(): GameData {
-  return loadLocalSave() ?? createInitialGameData();
+  const initial = createInitialGameData();
+  const loaded = loadLocalSave();
+  if (!loaded) return initial;
+
+  return {
+    ...initial,
+    ...loaded,
+    player: {
+      ...initial.player,
+      ...loaded.player,
+    },
+    inventory: {
+      ...initial.inventory,
+      ...loaded.inventory,
+      techniqueLevels: loaded.inventory.techniqueLevels ?? initial.inventory.techniqueLevels,
+      discoveredMaterialIds:
+        loaded.inventory.discoveredMaterialIds ?? initial.inventory.discoveredMaterialIds,
+      recipeLevels: loaded.inventory.recipeLevels ?? initial.inventory.recipeLevels,
+      spiritVeinIds: loaded.inventory.spiritVeinIds ?? initial.inventory.spiritVeinIds,
+      spiritVeinLevels: loaded.inventory.spiritVeinLevels ?? initial.inventory.spiritVeinLevels,
+    },
+    generatedContent: [
+      ...loaded.generatedContent,
+      ...initial.generatedContent.filter(
+        (content) => !loaded.generatedContent.some((item) => item.id === content.id),
+      ),
+    ],
+    activeEffects: loaded.activeEffects ?? [],
+    permanentEffects: loaded.permanentEffects ?? {},
+    consumedPills: loaded.consumedPills ?? {},
+    poolDrawCounts: loaded.poolDrawCounts ?? {},
+  };
 }
 
 function selectGameData(state: GameStore): GameData {
@@ -40,8 +80,11 @@ function selectGameData(state: GameStore): GameData {
     player: state.player,
     inventory: state.inventory,
     activeEffects: state.activeEffects,
+    permanentEffects: state.permanentEffects,
+    consumedPills: state.consumedPills,
     generatedContent: state.generatedContent,
     drawCount: state.drawCount,
+    poolDrawCounts: state.poolDrawCounts,
     lastDraw: state.lastDraw,
     logs: state.logs,
   };
@@ -84,7 +127,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
     const alreadyEquipped = state.inventory.equippedTechniqueIds.includes(techniqueId);
     const equippedTechniqueIds = alreadyEquipped
       ? state.inventory.equippedTechniqueIds.filter((id) => id !== techniqueId)
-      : [...state.inventory.equippedTechniqueIds, techniqueId].slice(-3);
+      : [...state.inventory.equippedTechniqueIds, techniqueId];
 
     const nextState = appendLog(
       {
@@ -101,35 +144,20 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set(nextState);
   },
 
-  sellMaterial: (materialId: string) => {
-    const state = selectGameData(get());
-    const count = state.inventory.materialCounts[materialId] ?? 0;
-    const material = state.generatedContent.find(
-      (content): content is Material => content.id === materialId && content.type === "material",
-    );
+  buyMaterial: (materialId: string) => {
+    set(commitResult(buyMaterialSystem(selectGameData(get()), materialId)));
+  },
 
-    if (!material || count <= 0) return;
+  upgradeTechnique: (techniqueId: string) => {
+    set(commitResult(upgradeTechniqueSystem(selectGameData(get()), techniqueId)));
+  },
 
-    const nextState = appendLog(
-      {
-        ...state,
-        player: {
-          ...state.player,
-          spiritStones: state.player.spiritStones + material.sellValue,
-        },
-        inventory: {
-          ...state.inventory,
-          materialCounts: {
-            ...state.inventory.materialCounts,
-            [materialId]: count - 1,
-          },
-        },
-      },
-      `出售${material.name}，获得 ${material.sellValue} 灵石。`,
-    );
+  upgradeSpiritVein: (veinId: string) => {
+    set(commitResult(upgradeSpiritVeinSystem(selectGameData(get()), veinId)));
+  },
 
-    saveLocalGame(nextState);
-    set(nextState);
+  upgradeRecipe: (recipeId: string) => {
+    set(commitResult(upgradeRecipeSystem(selectGameData(get()), recipeId)));
   },
 
   resetGame: () => {

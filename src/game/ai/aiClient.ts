@@ -1,6 +1,11 @@
 import type { ContentType, GeneratedContent, Rarity, Realm } from "../state/gameTypes";
 import { createContentId } from "../content/ids";
-import { getMaterialSellValueRange, getRecipeRange, getTechniqueBudget } from "../content/balance";
+import {
+  getMaterialSellValueRange,
+  getRecipeRange,
+  getSpiritVeinBonus,
+  getTechniqueBudget,
+} from "../content/balance";
 import { randomInt } from "../systems/random";
 
 export type GenerateContentRequest = {
@@ -9,12 +14,14 @@ export type GenerateContentRequest = {
   contentType: ContentType;
   count: number;
   existingNames: string[];
+  availableMaterialIds: string[];
   drawCount: number;
 };
 
 const techniqueRoots = ["引气诀", "吐纳法", "炼灵篇", "归元功", "玄息诀"];
 const materialRoots = ["灵草", "玉髓", "露晶", "赤芝", "星砂"];
 const recipeRoots = ["凝气丹方", "聚财丹方", "护脉丹方", "清心丹方", "养元丹方"];
+const spiritVeinRoots = ["灵脉", "灵泉", "矿脉", "地窍", "灵眼"];
 const prefixes = ["青木", "玄雷", "流云", "赤霞", "寒泉", "山魄", "月华", "金砂"];
 
 function uniqueName(existingNames: string[], roots: string[]): string {
@@ -32,8 +39,8 @@ function uniqueName(existingNames: string[], roots: string[]): string {
 function createTechnique(request: GenerateContentRequest): GeneratedContent {
   const name = uniqueName(request.existingNames, techniqueRoots);
   const budget = getTechniqueBudget(request.realm, request.rarity);
-  const spiritStoneGain = randomInt(0, Math.max(0, Math.floor(budget / 5)));
-  const cultivationGain = Math.max(1, budget - spiritStoneGain * 4);
+  const spiritStoneGain = 0;
+  const cultivationGain = Math.max(1, budget);
 
   return {
     id: createContentId("technique", name),
@@ -44,7 +51,7 @@ function createTechnique(request: GenerateContentRequest): GeneratedContent {
     cultivationGain,
     spiritStoneGain,
     sideEffects: [],
-    description: `${name}讲究以灵息牵引周天，适合${request.realm}修士打磨根基。`,
+    description: `${name}讲究以灵息牵引周天，升级后能稳定提高修行时获得的修为。`,
     source: "ai",
     createdAtDraw: request.drawCount,
     timesDrawn: 0,
@@ -74,7 +81,28 @@ function createMaterial(request: GenerateContentRequest): GeneratedContent {
 function createRecipe(request: GenerateContentRequest): GeneratedContent {
   const name = uniqueName(request.existingNames, recipeRoots);
   const range = getRecipeRange(request.realm, request.rarity);
-  const effectType = Math.random() > 0.5 ? "cultivationSpeed" : "spiritStoneSpeed";
+  const effectTypes = [
+    "cultivationSpeed",
+    "alchemySuccess",
+    "breakthroughChance",
+    "materialDiscount",
+    "techniqueDiscount",
+    "recipeDiscount",
+  ] as const;
+  const effectType = effectTypes[randomInt(0, effectTypes.length - 1)];
+  const materialIds =
+    request.availableMaterialIds.length > 0
+      ? request.availableMaterialIds
+      : ["material_qingling_grass", "material_dew_crystal"];
+  const firstMaterial = materialIds[randomInt(0, materialIds.length - 1)];
+  const secondMaterial = materialIds[randomInt(0, materialIds.length - 1)];
+  const ingredients =
+    firstMaterial === secondMaterial
+      ? [{ id: firstMaterial, count: randomInt(2, 4) }]
+      : [
+          { id: firstMaterial, count: randomInt(1, 3) },
+          { id: secondMaterial, count: randomInt(1, 2) },
+        ];
 
   return {
     id: createContentId("recipe", name),
@@ -82,18 +110,33 @@ function createRecipe(request: GenerateContentRequest): GeneratedContent {
     name,
     realmRequired: request.realm,
     rarity: request.rarity,
-    ingredients: [
-      { id: "material_qingling_grass", count: randomInt(1, 3) },
-      { id: "material_dew_crystal", count: randomInt(1, 2) },
-    ],
+    ingredients,
     successRate: randomInt(range.successRateMin, range.successRateMax),
     result: {
       name: name.replace("丹方", "丹"),
       effectType,
-      effectValue: randomInt(range.effectMin, range.effectMax),
-      durationCultivations: randomInt(range.durationMin, range.durationMax),
+      effectValue: Math.max(1, Math.round(randomInt(range.effectMin, range.effectMax) / 12)),
+      durationCultivations: 1,
     },
-    description: `${name}记载着一味适合${request.realm}的丹药，火候要求并不算轻松。`,
+    description: `${name}记载着一味适合${request.realm}的丹药，服用后永久生效，但同类丹药收益会递减。`,
+    source: "ai",
+    createdAtDraw: request.drawCount,
+    timesDrawn: 0,
+    enabled: true,
+  };
+}
+
+function createSpiritVein(request: GenerateContentRequest): GeneratedContent {
+  const name = uniqueName(request.existingNames, spiritVeinRoots);
+
+  return {
+    id: createContentId("spirit_vein", name),
+    type: "spirit_vein",
+    name,
+    realmRequired: request.realm,
+    rarity: request.rarity,
+    spiritStoneBonus: getSpiritVeinBonus(request.rarity),
+    description: `${name}隐在地气流转之处，掌控后可永久提高修行时获得的灵石。`,
     source: "ai",
     createdAtDraw: request.drawCount,
     timesDrawn: 0,
@@ -109,6 +152,7 @@ export async function requestAiContent(
   return Array.from({ length: request.count }, () => {
     if (request.contentType === "technique") return createTechnique(request);
     if (request.contentType === "material") return createMaterial(request);
+    if (request.contentType === "spirit_vein") return createSpiritVein(request);
     return createRecipe(request);
   });
 }

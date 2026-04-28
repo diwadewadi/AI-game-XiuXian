@@ -4,6 +4,7 @@ import { rollPercent } from "./random";
 
 export function breakthrough(state: GameData): GameActionResult {
   const config = realmConfig[state.player.realm];
+  const bonusChance = state.permanentEffects.breakthroughChance ?? 0;
 
   if (state.player.cultivation < config.breakthroughCultivation) {
     return {
@@ -21,10 +22,11 @@ export function breakthrough(state: GameData): GameActionResult {
     return { state, message: "你已经抵达 V1 的境界上限。" };
   }
 
-  if (rollPercent(config.breakthroughChance)) {
+  if (rollPercent(Math.min(98, config.breakthroughChance + bonusChance))) {
     return {
       state: {
         ...state,
+        poolDrawCounts: {},
         player: {
           ...state.player,
           realm: nextRealm,
@@ -34,7 +36,7 @@ export function breakthrough(state: GameData): GameActionResult {
           meridianDamageCultivations: 0,
         },
       },
-      message: `突破成功，踏入${nextRealm}，获得 ${config.breakthroughRewardSpiritStones} 灵石。`,
+      message: `突破成功，踏入${nextRealm}，获得 ${config.breakthroughRewardSpiritStones} 灵石，本阶段抽奖涨价已重置。`,
     };
   }
 
@@ -48,6 +50,6 @@ export function breakthrough(state: GameData): GameActionResult {
         meridianDamageCultivations: 10,
       },
     },
-    message: "突破失败，经脉受损。接下来 10 次修炼速度降低 20%。",
+    message: "突破失败，经脉受损。接下来 10 次修行获得的修为降低 20%。",
   };
 }

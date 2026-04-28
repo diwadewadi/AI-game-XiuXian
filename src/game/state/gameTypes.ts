@@ -15,13 +15,19 @@ export type Realm =
 
 export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary";
 
-export type ContentType = "technique" | "material" | "pill_recipe";
+export type ContentType = "technique" | "material" | "pill_recipe" | "spirit_vein";
 
 export type LotteryPoolId = ContentType;
 
 export type DiscoveryState = "new" | "known" | "duplicate";
 
-export type EffectType = "cultivationSpeed" | "spiritStoneSpeed";
+export type EffectType =
+  | "cultivationSpeed"
+  | "alchemySuccess"
+  | "breakthroughChance"
+  | "materialDiscount"
+  | "techniqueDiscount"
+  | "recipeDiscount";
 
 export type ContentSource = "seed" | "ai";
 
@@ -65,7 +71,12 @@ export type PillRecipe = BaseContent & {
   };
 };
 
-export type GeneratedContent = Technique | Material | PillRecipe;
+export type SpiritVein = BaseContent & {
+  type: "spirit_vein";
+  spiritStoneBonus: number;
+};
+
+export type GeneratedContent = Technique | Material | PillRecipe | SpiritVein;
 
 export type ActiveEffect = {
   id: string;
@@ -85,8 +96,13 @@ export type PlayerState = {
 export type InventoryState = {
   ownedTechniqueIds: string[];
   equippedTechniqueIds: string[];
+  techniqueLevels: Record<string, number>;
   materialCounts: Record<string, number>;
+  discoveredMaterialIds: string[];
   recipeIds: string[];
+  recipeLevels: Record<string, number>;
+  spiritVeinIds: string[];
+  spiritVeinLevels: Record<string, number>;
   techniqueFragments: Record<string, number>;
   recipePages: Record<string, number>;
 };
@@ -104,8 +120,11 @@ export type GameData = {
   player: PlayerState;
   inventory: InventoryState;
   activeEffects: ActiveEffect[];
+  permanentEffects: Partial<Record<EffectType, number>>;
+  consumedPills: Record<string, number>;
   generatedContent: GeneratedContent[];
   drawCount: number;
+  poolDrawCounts: Partial<Record<LotteryPoolId, number>>;
   lastDraw?: DrawResult;
   logs: string[];
 };
