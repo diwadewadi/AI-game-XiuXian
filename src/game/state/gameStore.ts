@@ -13,11 +13,37 @@ import { identifyCosts } from "../config/economyConfig";
 import { cardSlotLimit, displaySlotName, getExploreCost, initialSpiritVeinId } from "../config/slotConfig";
 import { applySellTargets } from "../systems/economy/sellSystem";
 import {
+  createClone,
+  getCloneCount,
+  getMaxActiveActorsForCloneCount,
+  getRefineCloneCost,
+  maxCloneCount,
+} from "../systems/actors/cloneSystem";
+import {
+  createMonster,
+  describeMonster,
+  getActorAttackDamage,
+  pickCombatMaterialDrop,
+} from "../systems/combat/combatSystem";
+import {
+  addRecipeUnderstanding,
+  addSpiritVeinExperience,
+  addTechniqueExperience,
+  contentUseExperience,
+  getDuplicateRecipeUnderstanding,
+  getDuplicateSpiritVeinExperience,
+  getDuplicateTechniqueExperience,
+  getSpiritVeinStoneGain,
+  getTechniqueCultivationGain,
+  normalizeProgression,
+} from "../systems/progression/contentProgression";
+import {
   activeActorIds,
   actorStatusForSlot,
   canNpcIdentify,
   contentTypeForUnknownType,
   isIdentifySlot,
+  isSingleActorSlot,
   npcForIdentifySlot,
   releasedSlotStatus,
   slotNeedsActor,
@@ -41,11 +67,11 @@ import type {
   UnknownItem,
   UnknownType,
 } from "./gameTypes";
-import { brewPill } from "../systems/alchemy";
+import { brewPill, canBrew, consumeRecipeMaterials, resolvePreparedPill } from "../systems/alchemy";
 import { breakthrough as breakthroughSystem } from "../systems/breakthrough";
 import { cultivate as cultivateSystem } from "../systems/cultivation";
 import { drawLottery } from "../systems/lottery";
-import { chooseWeighted, pickOne, rollPercent } from "../systems/random";
+import { chooseWeighted, pickOne, randomInt, rollPercent } from "../systems/random";
 
 type GameStore = GameData & {
   isDrawing: boolean;
@@ -55,9 +81,11 @@ type GameStore = GameData & {
   assignUnknownToSlot: (unknownId: string, slotId: string) => void;
   assignTechniqueToSlot: (techniqueId: string, slotId: string) => void;
   assignSpiritVeinToSlot: (veinId: string, slotId: string) => void;
+  assignRecipeToSlot: (recipeId: string, slotId: string) => void;
   toggleSlotAutoRepeat: (slotId: string) => void;
   clearSlot: (slotId: string) => void;
   sellCards: (targets: SellTarget[]) => void;
+  refineClone: () => void;
   cultivate: () => void;
   draw: (poolId: LotteryPoolId) => Promise<void>;
   breakthrough: () => void;
@@ -126,18 +154,25 @@ function normalizeGameData(data: GameData | null): GameData {
   const savedSlots = data.slots ?? [];
   const savedTechniqueSlot = savedSlots.find((slot) => (slot.slotType as string) === "technique");
   const generatedContent = [
-    ...seedContent,
     ...(data.generatedContent ?? []).map((content) =>
       content.type === "technique" ? { ...content, spiritStoneGain: 0 } : content,
     ),
-  ].filter((content, index, list) => list.findIndex((item) => item.id === content.id) === index);
+    ...seedContent,
+  ]
+    .map(normalizeProgression)
+    .filter((content, index, list) => list.findIndex((item) => item.id === content.id) === index);
   const savedSpiritVeinIds = data.inventory?.spiritVeinIds ?? [];
   const spiritVeinIds = savedSpiritVeinIds.includes(initialSpiritVeinId)
     ? savedSpiritVeinIds
     : [initialSpiritVeinId, ...savedSpiritVeinIds];
+  const normalizeInitialSlot = (slot: SlotState): SlotState => ({
+    ...slot,
+    name: displaySlotName(slot.slotType),
+    autoRepeat: slot.autoRepeat ?? true,
+  });
   const slots = initial.slots.map((initialSlot) => {
     const saved = savedSlots.find((slot) => slot.id === initialSlot.id);
-    if (!saved) return initialSlot;
+    if (!saved) return normalizeInitialSlot(initialSlot);
 
     if (saved.slotType === "cultivation") {
       return {
@@ -205,7 +240,12 @@ function normalizeGameData(data: GameData | null): GameData {
     ),
     unknownItems: data.unknownItems ?? [],
     npcs: data.npcs ?? initial.npcs,
-    maxActiveActors: data.maxActiveActors ?? initial.maxActiveActors,
+    monster: data.monster ?? createMonster(data.player?.realm ?? initial.player.realm, data.monsterKillCount ?? 0),
+    monsterKillCount: data.monsterKillCount ?? 0,
+    maxActiveActors: Math.max(
+      data.maxActiveActors ?? initial.maxActiveActors,
+      getMaxActiveActorsForCloneCount(getCloneCount(data)),
+    ),
   };
 }
 
@@ -223,6 +263,8 @@ function selectGameData(state: GameStore): GameData {
     slots: state.slots,
     unknownItems: state.unknownItems,
     npcs: state.npcs,
+    monster: state.monster,
+    monsterKillCount: state.monsterKillCount,
     maxActiveActors: state.maxActiveActors,
     drawCount: state.drawCount,
     lastDraw: state.lastDraw,
@@ -247,11 +289,12 @@ function getEquippedTechniques(state: GameData, slot?: SlotState): Technique[] {
 }
 
 function grantContent(state: GameData, content: GeneratedContent): GameData {
-  const generatedContent = state.generatedContent.some((item) => item.id === content.id)
-    ? state.generatedContent.map((item) => (item.id === content.id ? content : item))
-    : [...state.generatedContent, content];
+  const normalizedContent = normalizeProgression(content);
+  const generatedContent = state.generatedContent.some((item) => item.id === normalizedContent.id)
+    ? state.generatedContent.map((item) => (item.id === normalizedContent.id ? normalizedContent : item))
+    : [...state.generatedContent, normalizedContent];
 
-  if (content.type === "material") {
+  if (normalizedContent.type === "material") {
     return {
       ...state,
       generatedContent,
@@ -259,34 +302,34 @@ function grantContent(state: GameData, content: GeneratedContent): GameData {
         ...state.inventory,
         materialCounts: {
           ...state.inventory.materialCounts,
-          [content.id]: (state.inventory.materialCounts[content.id] ?? 0) + 1,
+          [normalizedContent.id]: (state.inventory.materialCounts[normalizedContent.id] ?? 0) + 1,
         },
       },
     };
   }
 
-  if (content.type === "pill_recipe") {
+  if (normalizedContent.type === "pill_recipe") {
     return {
       ...state,
       generatedContent,
       inventory: {
         ...state.inventory,
-        recipeIds: state.inventory.recipeIds.includes(content.id)
+        recipeIds: state.inventory.recipeIds.includes(normalizedContent.id)
           ? state.inventory.recipeIds
-          : [...state.inventory.recipeIds, content.id],
+          : [...state.inventory.recipeIds, normalizedContent.id],
       },
     };
   }
 
-  if (content.type === "technique") {
+  if (normalizedContent.type === "technique") {
     return {
       ...state,
       generatedContent,
       inventory: {
         ...state.inventory,
-        ownedTechniqueIds: state.inventory.ownedTechniqueIds.includes(content.id)
+        ownedTechniqueIds: state.inventory.ownedTechniqueIds.includes(normalizedContent.id)
           ? state.inventory.ownedTechniqueIds
-          : [...state.inventory.ownedTechniqueIds, content.id],
+          : [...state.inventory.ownedTechniqueIds, normalizedContent.id],
         equippedTechniqueIds: state.inventory.equippedTechniqueIds,
       },
     };
@@ -297,11 +340,129 @@ function grantContent(state: GameData, content: GeneratedContent): GameData {
     generatedContent,
     inventory: {
       ...state.inventory,
-      spiritVeinIds: state.inventory.spiritVeinIds.includes(content.id)
+      spiritVeinIds: state.inventory.spiritVeinIds.includes(normalizedContent.id)
         ? state.inventory.spiritVeinIds
-        : [...state.inventory.spiritVeinIds, content.id],
+        : [...state.inventory.spiritVeinIds, normalizedContent.id],
     },
   };
+}
+
+function addTechniqueExperienceToState(
+  state: GameData,
+  techniqueIds: string[],
+  amount: number,
+): { state: GameData; messages: string[] } {
+  const ids = new Set(techniqueIds);
+  const messages: string[] = [];
+  const generatedContent = state.generatedContent.map((content) => {
+    if (content.type !== "technique" || !ids.has(content.id)) return content;
+    const result = addTechniqueExperience(content, amount);
+    if (result.levelsGained > 0) {
+      messages.push(`${content.name}提升到 ${result.content.level} 级。`);
+    }
+    return result.content;
+  });
+
+  return { state: { ...state, generatedContent }, messages };
+}
+
+function addSpiritVeinExperienceToState(
+  state: GameData,
+  veinIds: string[],
+  amount: number,
+): { state: GameData; messages: string[] } {
+  const ids = new Set(veinIds);
+  const messages: string[] = [];
+  const generatedContent = state.generatedContent.map((content) => {
+    if (content.type !== "spirit_vein" || !ids.has(content.id)) return content;
+    const result = addSpiritVeinExperience(content, amount);
+    if (result.levelsGained > 0) {
+      messages.push(`${content.name}提升到 ${result.content.level} 级。`);
+    }
+    return result.content;
+  });
+
+  return { state: { ...state, generatedContent }, messages };
+}
+
+function addRecipeUnderstandingToState(
+  state: GameData,
+  recipeId: string,
+  amount: number,
+): { state: GameData; messages: string[] } {
+  const messages: string[] = [];
+  const generatedContent = state.generatedContent.map((content) => {
+    if (content.type !== "pill_recipe" || content.id !== recipeId) return content;
+    const result = addRecipeUnderstanding(content, amount);
+    if (result.levelsGained > 0) {
+      messages.push(`${content.name}理解提升到 ${result.content.understandingLevel} 级。`);
+    }
+    return result.content;
+  });
+
+  return { state: { ...state, generatedContent }, messages };
+}
+
+function getMaterialName(state: GameData, materialId: string): string {
+  const material = state.generatedContent.find((content): content is Material => content.id === materialId && content.type === "material");
+  return material?.name ?? materialId;
+}
+
+function materialCostText(state: GameData, recipe: PillRecipe): string {
+  return recipe.ingredients.map((ingredient) => `${getMaterialName(state, ingredient.id)} x${ingredient.count}`).join("、");
+}
+
+function recipeMaterialsRecord(recipe: PillRecipe): Record<string, number> {
+  return Object.fromEntries(recipe.ingredients.map((ingredient) => [ingredient.id, ingredient.count]));
+}
+
+function refundConsumedMaterials(state: GameData, materials?: Record<string, number>): GameData {
+  if (!materials || Object.keys(materials).length === 0) return state;
+
+  const materialCounts = { ...state.inventory.materialCounts };
+  for (const [id, count] of Object.entries(materials)) {
+    materialCounts[id] = (materialCounts[id] ?? 0) + count;
+  }
+
+  return {
+    ...state,
+    inventory: {
+      ...state.inventory,
+      materialCounts,
+    },
+  };
+}
+
+function prepareAlchemySlotIfReady(state: GameData, slotId: string, now: number): GameData {
+  const slot = state.slots.find((item) => item.id === slotId);
+  const recipe = state.generatedContent.find(
+    (content): content is PillRecipe => content.id === slot?.itemId && content.type === "pill_recipe",
+  );
+
+  if (!slot || slot.slotType !== "alchemy" || !slot.actorId || !recipe || slot.status === "running") return state;
+
+  if (!canBrew(state, recipe)) {
+    return appendLog(state, `丹药锅材料不足：${materialCostText(state, recipe)}。`);
+  }
+
+  const paidState = consumeRecipeMaterials(state, recipe);
+  return appendLog(
+    {
+      ...paidState,
+      slots: paidState.slots.map((item) =>
+        item.id === slotId
+          ? ({
+              ...item,
+              consumedMaterials: recipeMaterialsRecord(recipe),
+              status: "running",
+              startedAt: now,
+              startedAtByActorId: { [slot.actorId as string]: now },
+            } satisfies SlotState)
+          : item,
+      ),
+    },
+    `丹药锅收齐材料：${recipe.name} 开始炼制。`,
+  );
 }
 
 function resolveCultivation(state: GameData, slot: SlotState, actorId?: string): { state: GameData; message: string } {
@@ -309,7 +470,7 @@ function resolveCultivation(state: GameData, slot: SlotState, actorId?: string):
   if (!actor) return { state, message: "" };
 
   const techniques = getEquippedTechniques(state, slot);
-  const baseCultivation = Math.max(1, techniques.reduce((sum, item) => sum + item.cultivationGain, 0));
+  const baseCultivation = Math.max(1, techniques.reduce((sum, item) => sum + getTechniqueCultivationGain(item), 0));
   const cultivationBoost = state.activeEffects
     .filter((effect) => effect.effectType === "cultivationSpeed")
     .reduce((sum, effect) => sum + effect.effectValue, 0);
@@ -322,17 +483,19 @@ function resolveCultivation(state: GameData, slot: SlotState, actorId?: string):
     )
     .filter((effect) => effect.isPermanent || effect.remainingCultivations > 0);
 
+  const progressResult = addTechniqueExperienceToState(state, techniques.map((technique) => technique.id), contentUseExperience);
+
   return {
     state: {
-      ...state,
+      ...progressResult.state,
       player: {
-        ...state.player,
-        cultivation: state.player.cultivation + cultivationGain,
-        meridianDamageCultivations: Math.max(0, state.player.meridianDamageCultivations - 1),
+        ...progressResult.state.player,
+        cultivation: progressResult.state.player.cultivation + cultivationGain,
+        meridianDamageCultivations: Math.max(0, progressResult.state.player.meridianDamageCultivations - 1),
       },
       activeEffects,
     },
-    message: `${actor.name}修炼一轮，获得 ${cultivationGain.toFixed(1)} 修为。`,
+    message: [`${actor.name}修炼一轮，获得 ${cultivationGain.toFixed(1)} 修为。`, ...progressResult.messages].join(" "),
   };
 }
 
@@ -372,10 +535,46 @@ function resolveExplore(state: GameData, slot: SlotState, actorId?: string): { s
   const rarity = chooseWeighted<Rarity>(rarityWeights);
   const contentType = contentTypeForUnknownType(unknownType);
   const candidates = contentCandidates(state, contentType, rarity);
-  const shouldUseKnown = candidates.length > 0 && rollPercent(45);
+  const shouldUseKnown = candidates.length > 0 && rollPercent(50);
   const known = shouldUseKnown ? pickOne(candidates) : undefined;
 
   if (known) {
+    if (known.type === "technique" && state.inventory.ownedTechniqueIds.includes(known.id)) {
+      const gainedExperience = getDuplicateTechniqueExperience(known);
+      const progressResult = addTechniqueExperienceToState(state, [known.id], gainedExperience);
+      return {
+        state: progressResult.state,
+        message: [
+          `${actor.name}参悟到重复功法：${known.name}，转化为 ${gainedExperience} 点经验。`,
+          ...progressResult.messages,
+        ].join(" "),
+      };
+    }
+
+    if (known.type === "pill_recipe" && state.inventory.recipeIds.includes(known.id)) {
+      const gainedUnderstanding = getDuplicateRecipeUnderstanding(known);
+      const progressResult = addRecipeUnderstandingToState(state, known.id, gainedUnderstanding);
+      return {
+        state: progressResult.state,
+        message: [
+          `${actor.name}整理到重复丹方：${known.name}，转化为 ${gainedUnderstanding} 点理解度。`,
+          ...progressResult.messages,
+        ].join(" "),
+      };
+    }
+
+    if (known.type === "spirit_vein" && state.inventory.spiritVeinIds.includes(known.id)) {
+      const gainedExperience = getDuplicateSpiritVeinExperience(known);
+      const progressResult = addSpiritVeinExperienceToState(state, [known.id], gainedExperience);
+      return {
+        state: progressResult.state,
+        message: [
+          `${actor.name}重访已知灵脉：${known.name}，转化为 ${gainedExperience} 点经验。`,
+          ...progressResult.messages,
+        ].join(" "),
+      };
+    }
+
     const nextState = grantContent(state, known);
     return {
       state: nextState,
@@ -414,7 +613,7 @@ function resolveSpiritVein(state: GameData, slot: SlotState, actorId?: string): 
   if (veins.length === 0) return { state, message: "" };
 
   const gain = veins.reduce(
-    (sum, vein) => sum + Math.max(1, Math.floor(vein.stoneGain * vein.level * (vein.stability / 100))),
+    (sum, vein) => sum + Math.max(1, Math.floor(getSpiritVeinStoneGain(vein) * (vein.stability / 100))),
     0,
   );
   const stoneBoost = state.activeEffects
@@ -422,15 +621,82 @@ function resolveSpiritVein(state: GameData, slot: SlotState, actorId?: string): 
     .reduce((sum, effect) => sum + effect.effectValue, 0);
   const stoneMultiplier = Math.max(0, 1 + stoneBoost / 100);
   const finalGain = Math.max(1, Math.floor(gain * actor.efficiency * stoneMultiplier));
+  const progressResult = addSpiritVeinExperienceToState(state, veins.map((vein) => vein.id), contentUseExperience);
+  return {
+    state: {
+      ...progressResult.state,
+      player: {
+        ...progressResult.state.player,
+        spiritStones: progressResult.state.player.spiritStones + finalGain,
+      },
+    },
+    message: [`${actor.name}照看 ${veins.length} 条灵脉，凝出 ${finalGain} 灵石。`, ...progressResult.messages].join(" "),
+  };
+}
+
+function resolveCombat(state: GameData, actorId?: string): { state: GameData; message: string } {
+  const actor = getActor(state, actorId);
+  if (!actor) return { state, message: "" };
+
+  const damage = getActorAttackDamage(actor, state);
+  const monsterHp = state.monster.hp - damage;
+  const monsterName = describeMonster(state.monster);
+
+  if (monsterHp > 0) {
+    return {
+      state: {
+        ...state,
+        monster: {
+          ...state.monster,
+          hp: monsterHp,
+        },
+      },
+      message: `${actor.name}攻击${monsterName}，造成 ${damage} 点伤害。`,
+    };
+  }
+
+  const gainedStones = randomInt(state.monster.stoneRewardMin, state.monster.stoneRewardMax);
+  const material = pickCombatMaterialDrop(state);
+  const materialCounts = material
+    ? {
+        ...state.inventory.materialCounts,
+        [material.id]: (state.inventory.materialCounts[material.id] ?? 0) + 1,
+      }
+    : state.inventory.materialCounts;
+  const killCount = state.monsterKillCount + 1;
+
   return {
     state: {
       ...state,
       player: {
         ...state.player,
-        spiritStones: state.player.spiritStones + finalGain,
+        spiritStones: state.player.spiritStones + gainedStones,
       },
+      inventory: {
+        ...state.inventory,
+        materialCounts,
+      },
+      monster: createMonster(state.player.realm, killCount),
+      monsterKillCount: killCount,
     },
-    message: `${actor.name}照看 ${veins.length} 条灵脉，凝出 ${finalGain} 灵石。`,
+    message: `${actor.name}击杀${monsterName}，获得 ${gainedStones} 灵石${material ? `，掉落${material.name}` : ""}。`,
+  };
+}
+
+function resolveAlchemy(state: GameData, slot: SlotState, actorId?: string): { state: GameData; message: string } {
+  const actor = getActor(state, actorId);
+  const recipe = state.generatedContent.find(
+    (content): content is PillRecipe => content.id === slot.itemId && content.type === "pill_recipe",
+  );
+
+  if (!actor || !recipe || !slot.consumedMaterials) return { state, message: "" };
+
+  const result = resolvePreparedPill(state, recipe);
+  const progressResult = addRecipeUnderstandingToState(result.state, recipe.id, contentUseExperience);
+
+  return {
+    state: progressResult.state,
+    message: [`${actor.name}守着丹药锅完成一炉。${result.message}`, ...progressResult.messages].join(" "),
   };
 }
 
@@ -441,8 +707,15 @@ function assignActorState(state: GameData, actorId: string, slotId: string, now:
   if (actor.assignedSlotId === slotId) return state;
 
   if (targetSlot.status === "waiting_ai") return appendLog(state, "鉴定尚未返回，不能替换槽位。");
-  if (isIdentifySlot(targetSlot.slotType) && activeActorIds(targetSlot).length > 0) {
+  if (isSingleActorSlot(targetSlot.slotType) && activeActorIds(targetSlot).length > 0) {
     return appendLog(state, "鉴定槽一次只能安排一名角色。");
+  }
+
+  const previousSlot = actor.assignedSlotId
+    ? state.slots.find((slot) => slot.id === actor.assignedSlotId)
+    : undefined;
+  if (previousSlot?.slotType === "alchemy" && previousSlot.status === "running") {
+    return appendLog(state, "丹药锅正在炼制，先清空槽位才能移动角色。");
   }
 
   const otherActiveActors = state.actors.filter((item) => item.id !== actorId && item.assignedSlotId).length;
@@ -463,9 +736,9 @@ function assignActorState(state: GameData, actorId: string, slotId: string, now:
       delete startedAtByActorId[actorId];
       return {
         ...slot,
-        actorId: isIdentifySlot(slot.slotType) ? undefined : slot.actorId,
-        actorIds: isIdentifySlot(slot.slotType) ? slot.actorIds : actorIds,
-        startedAtByActorId: isIdentifySlot(slot.slotType) ? slot.startedAtByActorId : startedAtByActorId,
+        actorId: isSingleActorSlot(slot.slotType) ? undefined : slot.actorId,
+        actorIds: isSingleActorSlot(slot.slotType) ? slot.actorIds : actorIds,
+        startedAtByActorId: isSingleActorSlot(slot.slotType) ? undefined : startedAtByActorId,
         startedAt: actorIds.length > 0 ? slot.startedAt : undefined,
         status: actorIds.length > 0 ? slot.status : releasedSlotStatus({ ...slot, actorIds }),
       } satisfies SlotState;
@@ -473,7 +746,7 @@ function assignActorState(state: GameData, actorId: string, slotId: string, now:
 
     if (slot.id === slotId) {
       const itemCount = slot.itemIds?.length ?? (slot.itemId ? 1 : 0);
-      if (isIdentifySlot(slot.slotType)) {
+      if (isSingleActorSlot(slot.slotType)) {
         return {
           ...slot,
           actorId,
@@ -539,6 +812,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
         if (slot.slotType === "cultivation") result = resolveCultivation(nextState, slot, actorId);
         if (slot.slotType.startsWith("explore_")) result = resolveExplore(nextState, slot, actorId);
         if (slot.slotType === "spirit_vein") result = resolveSpiritVein(nextState, slot, actorId);
+        if (slot.slotType === "combat") result = resolveCombat(nextState, actorId);
+        if (slot.slotType === "alchemy") result = resolveAlchemy(nextState, slot, actorId);
 
         nextState = result.state;
         if (result.message) messages.push(result.message);
@@ -547,13 +822,15 @@ export const useGameStore = create<GameStore>((set, get) => ({
         const actorIds = activeActorIds(nextSlot);
         const startedAtByActorId = { ...(nextSlot.startedAtByActorId ?? {}) };
 
-        if (!slot.autoRepeat) {
+        if (slot.autoRepeat === false) {
           releasedActorIds.add(actorId);
           delete startedAtByActorId[actorId];
           const remainingActorIds = actorIds.filter((id) => id !== actorId);
           nextSlot = {
             ...nextSlot,
+            actorId: isSingleActorSlot(slot.slotType) ? undefined : nextSlot.actorId,
             actorIds: remainingActorIds,
+            consumedMaterials: slot.slotType === "alchemy" ? undefined : nextSlot.consumedMaterials,
             startedAtByActorId,
             startedAt: remainingActorIds.length > 0 ? nextSlot.startedAt : undefined,
             status: remainingActorIds.length > 0 ? "running" : releasedSlotStatus({ ...nextSlot, actorIds: remainingActorIds }),
@@ -570,7 +847,9 @@ export const useGameStore = create<GameStore>((set, get) => ({
           const remainingActorIds = actorIds.filter((id) => id !== actorId);
           nextSlot = {
             ...nextSlot,
+            actorId: isSingleActorSlot(slot.slotType) ? undefined : nextSlot.actorId,
             actorIds: remainingActorIds,
+            consumedMaterials: slot.slotType === "alchemy" ? undefined : nextSlot.consumedMaterials,
             startedAtByActorId,
             startedAt: remainingActorIds.length > 0 ? nextSlot.startedAt : undefined,
             status: remainingActorIds.length > 0 ? "running" : releasedSlotStatus({ ...nextSlot, actorIds: remainingActorIds }),
@@ -580,6 +859,33 @@ export const useGameStore = create<GameStore>((set, get) => ({
         }
 
         nextState = costResult.state;
+        if (slot.slotType === "alchemy") {
+          const recipe = nextState.generatedContent.find(
+            (content): content is PillRecipe => content.id === slot.itemId && content.type === "pill_recipe",
+          );
+          if (!recipe || !canBrew(nextState, recipe)) {
+            releasedActorIds.add(actorId);
+            if (recipe) messages.push(`丹药锅材料不足：${materialCostText(nextState, recipe)}。`);
+            delete startedAtByActorId[actorId];
+            nextSlot = {
+              ...nextSlot,
+              actorId: undefined,
+              actorIds: undefined,
+              consumedMaterials: undefined,
+              startedAt: undefined,
+              startedAtByActorId: undefined,
+              status: slot.itemId ? "ready" : "idle",
+              lastMessage: result.message,
+            } satisfies SlotState;
+            continue;
+          }
+
+          nextState = consumeRecipeMaterials(nextState, recipe);
+          nextSlot = {
+            ...nextSlot,
+            consumedMaterials: recipeMaterialsRecord(recipe),
+          } satisfies SlotState;
+        }
         startedAtByActorId[actorId] = now;
         nextSlot = {
           ...nextSlot,
@@ -609,7 +915,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
   assignActorToSlot: (actorId: string, slotId: string) => {
     const now = Date.now();
-    const nextState = assignActorState(selectGameData(get()), actorId, slotId, now);
+    const nextState = prepareAlchemySlotIfReady(assignActorState(selectGameData(get()), actorId, slotId, now), slotId, now);
     saveLocalGame(nextState);
     set(nextState);
     const slot = nextState.slots.find((item) => item.id === slotId);
@@ -754,6 +1060,46 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set(nextState);
   },
 
+  assignRecipeToSlot: (recipeId: string, slotId: string) => {
+    const now = Date.now();
+    const state = selectGameData(get());
+    const slot = state.slots.find((item) => item.id === slotId);
+    const recipe = state.generatedContent.find(
+      (content): content is PillRecipe => content.id === recipeId && content.type === "pill_recipe",
+    );
+
+    if (!slot || slot.slotType !== "alchemy" || !recipe || !state.inventory.recipeIds.includes(recipeId)) {
+      const nextState = appendLog(state, "丹方只能放入丹药锅。");
+      saveLocalGame(nextState);
+      set(nextState);
+      return;
+    }
+
+    if (slot.status === "running") {
+      const nextState = appendLog(state, "丹药锅正在炼制，不能替换丹方。");
+      saveLocalGame(nextState);
+      set(nextState);
+      return;
+    }
+
+    const refundedState = refundConsumedMaterials(state, slot.consumedMaterials);
+    const slots = refundedState.slots.map((item) =>
+      item.id === slotId
+        ? ({
+            ...item,
+            itemId: recipeId,
+            consumedMaterials: undefined,
+            status: item.actorId ? "ready" : "idle",
+            startedAt: undefined,
+            startedAtByActorId: undefined,
+          } satisfies SlotState)
+        : item,
+    );
+    const nextState = prepareAlchemySlotIfReady(appendLog({ ...state, slots }, `${recipe.name}已放入丹药锅。`), slotId, now);
+    saveLocalGame(nextState);
+    set(nextState);
+  },
+
   toggleSlotAutoRepeat: (slotId: string) => {
     const state = selectGameData(get());
     const slots = state.slots.map((slot) =>
@@ -783,6 +1129,44 @@ export const useGameStore = create<GameStore>((set, get) => ({
     set(nextState);
   },
 
+  refineClone: () => {
+    const state = selectGameData(get());
+    const cloneCount = getCloneCount(state);
+    if (cloneCount >= maxCloneCount) {
+      const nextState = appendLog(state, `分身已达上限：${maxCloneCount} 个。`);
+      saveLocalGame(nextState);
+      set(nextState);
+      return;
+    }
+
+    const cost = getRefineCloneCost(cloneCount);
+    if (state.player.cultivation < cost) {
+      const nextState = appendLog(state, `修为不足，炼化下一具分身需要 ${cost} 修为。`);
+      saveLocalGame(nextState);
+      set(nextState);
+      return;
+    }
+
+    const clone = createClone(state);
+    if (!clone) return;
+
+    const nextCloneCount = cloneCount + 1;
+    const nextState = appendLog(
+      {
+        ...state,
+        player: {
+          ...state.player,
+          cultivation: state.player.cultivation - cost,
+        },
+        actors: [...state.actors, clone],
+        maxActiveActors: getMaxActiveActorsForCloneCount(nextCloneCount),
+      },
+      `消耗 ${cost} 修为，炼化出${clone.name}。`,
+    );
+    saveLocalGame(nextState);
+    set(nextState);
+  },
+
   clearSlot: (slotId: string) => {
     const state = selectGameData(get());
     const slot = state.slots.find((item) => item.id === slotId);
@@ -795,7 +1179,8 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return;
     }
 
-    const slots = state.slots.map((item) =>
+    const clearBaseState = refundConsumedMaterials(state, slot.consumedMaterials);
+    const slots = clearBaseState.slots.map((item) =>
       item.id === slotId
         ? ({
             ...item,
@@ -803,25 +1188,26 @@ export const useGameStore = create<GameStore>((set, get) => ({
             actorIds: undefined,
             itemId: undefined,
             itemIds: item.slotType === "cultivation" || item.slotType === "spirit_vein" ? [] : item.itemIds,
+            consumedMaterials: undefined,
             startedAt: undefined,
             startedAtByActorId: undefined,
             status: "idle",
           } satisfies SlotState)
         : item,
     );
-    const actors = state.actors.map((actor) =>
+    const actors = clearBaseState.actors.map((actor) =>
       actor.assignedSlotId === slotId
         ? ({ ...actor, assignedSlotId: undefined, status: "idle" } satisfies ActorCard)
         : actor,
     );
     const nextState = {
-      ...state,
+      ...clearBaseState,
       slots,
       actors,
       inventory: {
-        ...state.inventory,
+        ...clearBaseState.inventory,
         equippedTechniqueIds:
-          slot.slotType === "cultivation" ? [] : state.inventory.equippedTechniqueIds,
+          slot.slotType === "cultivation" ? [] : clearBaseState.inventory.equippedTechniqueIds,
       },
     };
     saveLocalGame(nextState);
@@ -981,8 +1367,14 @@ export const useGameStore = create<GameStore>((set, get) => ({
   },
 
   brew: (recipeId: string) => {
-    const result = brewPill(selectGameData(get()), recipeId);
-    set(commitResult(result));
+    const state = selectGameData(get());
+    const result = brewPill(state, recipeId);
+    if (result.state === state) {
+      set(commitResult(result));
+      return;
+    }
+    const progressResult = addRecipeUnderstandingToState(result.state, recipeId, contentUseExperience);
+    set(commitResult({ state: progressResult.state, message: [result.message, ...progressResult.messages].join(" ") }));
   },
 
   equipTechnique: (techniqueId: string) => {

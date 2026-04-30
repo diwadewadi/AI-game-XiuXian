@@ -79,6 +79,12 @@ src/
         sellSystem.ts    出售价格、出售目标校验、出售状态变更
       lottery.ts         旧抽奖兼容
       random.ts
+      actors/
+        cloneSystem.ts   分身炼化成本、分身创建、并行上限规则
+      combat/
+        combatSystem.ts  怪物刷新、攻击伤害、击杀掉落规则
+      progression/
+        contentProgression.ts 功法/灵脉经验、丹方理解、成长倍率和门槛
       slots/
         slotRules.ts     槽位分类、角色占用、NPC 鉴定规则
 
@@ -112,6 +118,35 @@ type SpiritVein = BaseContent & {
   level: number;
 };
 ```
+
+功法、灵脉和丹方还带有成长字段：
+
+```ts
+type Technique = BaseContent & {
+  level: number;
+  experience: number;
+};
+
+type SpiritVein = BaseContent & {
+  level: number;
+  experience: number;
+};
+
+type PillRecipe = BaseContent & {
+  understandingLevel: number;
+  understanding: number;
+};
+```
+
+成长规则集中在 `systems/progression/contentProgression.ts`：
+
+- 功法/灵脉升级门槛：`80 * 稀有度倍率 * 当前等级^1.45`
+- 丹方理解门槛：`100 * 稀有度倍率 * 当前理解等级^1.35`
+- 重复功法、重复灵脉、重复丹方分别给当前升级/理解门槛 60% 的经验或理解度。
+- 成功修炼一轮给已装功法 10 经验；成功挖矿一轮给槽内灵脉 10 经验。
+- 丹方理解度在丹药合成完成时增加 10。
+- 功法/灵脉每级按基础效果线性增加 50%，丹方每级按基础成功率增加 10%。
+- 出售价格随功法等级、灵脉等级和丹方理解等级提升。
 
 所有 AI 内容进入内容库前都必须通过：
 
@@ -161,6 +196,16 @@ type ActorCard = {
 
 `maxActiveActors` 限制并行行动数。玩家不能无限占满所有槽位。
 
+分身炼化由 `systems/actors/cloneSystem.ts` 提供纯规则：
+
+```text
+已有分身数 -> 指数成本
+修为足够 -> 创建新 ActorCard
+分身数变化 -> 同步 maxActiveActors
+```
+
+分身最多 100 个。UI 只显示炼化按钮和成本，实际扣除修为、创建角色、写日志都由 `gameStore.ts` 调用纯规则后统一提交。
+
 ### 行动槽
 
 所有功能入口都是槽位：
@@ -170,6 +215,8 @@ type SlotState = {
   id: string;
   slotType:
     | "cultivation"
+    | "combat"
+    | "alchemy"
     | "explore_material"
     | "explore_recipe"
     | "explore_technique"
@@ -233,6 +280,29 @@ type SlotState = {
 
 探索不调用 AI，这样轮转可以高频运行。
 
+探索有 50% 概率复用已有内容库。复用结果如果已经在玩家背包里，则不会再给一张重复卡：
+
+- 已拥有功法：转化为功法经验。
+- 已拥有丹方：转化为丹方理解度。
+- 已拥有灵脉：转化为灵脉经验。
+- 已有材料：继续获得材料数量。
+
+### 丹药锅
+
+丹药合成从即时按钮迁移到行动槽：
+
+```text
+玩家拖入角色卡
+-> 玩家拖入已掌握丹方
+-> 检查背包材料
+-> 材料足够时从背包扣除并记录到 slot.consumedMaterials
+-> slot.status = running
+-> CD 满后结算炼丹成功率、丹药效果和丹方理解度
+-> 自动重复时再次检查并扣除下一轮材料
+```
+
+丹药锅是单人槽，不支持本体和分身并行炼制。清空正在炼制的丹药锅会退回已经放入槽内的材料。
+
 ### 鉴定槽
 
 鉴定槽有两个：
@@ -276,6 +346,22 @@ type SlotState = {
 - 灵脉槽最多保存 5 个 `itemIds`。
 - 灵脉槽必须有 `actorId` 才会轮转。
 - 单轮产出汇总槽内所有灵脉，并受驻守角色效率影响。
+
+### 战斗槽
+
+战斗是一个本地高频槽位，不调用 AI：
+
+```text
+槽位显示当前怪物和血量
+-> 玩家拖入角色或分身
+-> 每个角色独立轮转进度
+-> 进度满后按角色效率和已装备功法计算一次攻击
+-> 怪物扣血
+-> 怪物死亡时发放灵石和随机已有材料
+-> 立即刷新下一只怪物
+```
+
+怪物状态保存在 `GameData.monster`，击杀数保存在 `monsterKillCount`。刷新、伤害和掉落规则集中在 `systems/combat/combatSystem.ts`，方便后续替换成更完整的战斗系统。
 
 ## AI 边界
 
@@ -362,6 +448,8 @@ xiuxian.v2.save
 - `slots`
 - `unknownItems`
 - `npcs`
+- `monster`
+- `monsterKillCount`
 - `maxActiveActors`
 - `inventory.spiritVeinIds`
 - 初始灵脉 `vein_shallow_spring`

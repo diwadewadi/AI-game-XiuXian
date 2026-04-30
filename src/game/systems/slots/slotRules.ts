@@ -19,13 +19,17 @@ export function isExploreSlot(slotType: SlotType): boolean {
   return slotType.startsWith("explore_");
 }
 
+export function isSingleActorSlot(slotType: SlotType): boolean {
+  return isIdentifySlot(slotType) || slotType === "alchemy";
+}
+
 export function activeActorIds(slot: SlotState): string[] {
-  if (isIdentifySlot(slot.slotType)) return slot.actorId ? [slot.actorId] : [];
+  if (isSingleActorSlot(slot.slotType)) return slot.actorId ? [slot.actorId] : [];
   return slot.actorIds?.length ? slot.actorIds : slot.actorId ? [slot.actorId] : [];
 }
 
 export function releasedSlotStatus(slot: SlotState): SlotState["status"] {
-  if (slot.slotType === "cultivation" || slot.slotType === "spirit_vein" || isIdentifySlot(slot.slotType)) {
+  if (slot.slotType === "cultivation" || slot.slotType === "spirit_vein" || slot.slotType === "alchemy" || isIdentifySlot(slot.slotType)) {
     return slotHasStoredItem(slot) ? "ready" : "idle";
   }
 
@@ -36,6 +40,8 @@ export function actorStatusForSlot(slotType: SlotType): ActorStatus {
   if (slotType === "cultivation") return "cultivating";
   if (isExploreSlot(slotType)) return "exploring";
   if (isIdentifySlot(slotType)) return "identifying";
+  if (slotType === "combat") return "fighting";
+  if (slotType === "alchemy") return "alchemy";
   return "gathering_vein";
 }
 

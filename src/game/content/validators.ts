@@ -1,5 +1,9 @@
 import type { GeneratedContent } from "../state/gameTypes";
 import {
+  maxProgressionLevel,
+  normalizeProgression,
+} from "../systems/progression/contentProgression";
+import {
   getMaterialSellValueRange,
   getRecipeRange,
   getSpiritVeinRange,
@@ -32,6 +36,8 @@ export function validateAndNormalizeContent(
     const budget = getTechniqueBudget(content.realmRequired, content.rarity);
     content.spiritStoneGain = 0;
     content.cultivationGain = Math.floor(clamp(content.cultivationGain, 1, budget));
+    content.level = Math.floor(clamp(content.level, 1, maxProgressionLevel));
+    content.experience = Math.max(0, Math.floor(content.experience));
   }
 
   if (content.type === "material") {
@@ -50,6 +56,8 @@ export function validateAndNormalizeContent(
     content.result.durationCultivations = Math.floor(
       clamp(content.result.durationCultivations, range.durationMin, range.durationMax),
     );
+    content.understandingLevel = Math.floor(clamp(content.understandingLevel, 1, maxProgressionLevel));
+    content.understanding = Math.max(0, Math.floor(content.understanding));
     content.ingredients = content.ingredients.slice(0, 4).map((ingredient) => ({
       id: ingredient.id,
       count: Math.floor(clamp(ingredient.count, 1, 5)),
@@ -67,8 +75,9 @@ export function validateAndNormalizeContent(
     content.stability = Math.floor(
       clamp(content.stability, range.stabilityMin, range.stabilityMax),
     );
-    content.level = Math.floor(clamp(content.level, 1, 9));
+    content.level = Math.floor(clamp(content.level, 1, maxProgressionLevel));
+    content.experience = Math.max(0, Math.floor(content.experience));
   }
 
-  return content;
+  return normalizeProgression(content);
 }

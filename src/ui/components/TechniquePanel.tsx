@@ -2,6 +2,11 @@ import { Check, Plus } from "lucide-react";
 import { rarityLabels } from "../../game/content/balance";
 import { useGameStore } from "../../game/state/gameStore";
 import type { Technique } from "../../game/state/gameTypes";
+import {
+  getContentExperienceThreshold,
+  getTechniqueCultivationGain,
+} from "../../game/systems/progression/contentProgression";
+import { getTechniqueDamageBonus } from "../../game/systems/combat/combatSystem";
 
 export function TechniquePanel() {
   const content = useGameStore((state) => state.generatedContent);
@@ -25,10 +30,13 @@ export function TechniquePanel() {
                 <div className="item-title">
                   <span>{technique.name}</span>
                   <span className={`tag ${technique.rarity}`}>{rarityLabels[technique.rarity]}</span>
+                  <span className="tag">Lv.{technique.level}</span>
                   {equipped ? <span className="tag">已装备</span> : null}
                 </div>
                 <p className="item-desc">
-                  修为 +{technique.cultivationGain}
+                  修为 +{getTechniqueCultivationGain(technique).toFixed(1)} / 伤害 +
+                  {getTechniqueDamageBonus(technique).toFixed(1)} / 经验 {technique.experience}/
+                  {getContentExperienceThreshold(technique.level, technique.rarity)}
                   {fragments[technique.id] ? ` / 碎片 ${fragments[technique.id]}` : ""}
                   <br />
                   {technique.description}

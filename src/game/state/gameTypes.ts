@@ -42,6 +42,8 @@ export type Technique = BaseContent & {
   type: "technique";
   cultivationGain: number;
   spiritStoneGain: number;
+  level: number;
+  experience: number;
   sideEffects: string[];
 };
 
@@ -52,6 +54,8 @@ export type Material = BaseContent & {
 
 export type PillRecipe = BaseContent & {
   type: "pill_recipe";
+  understandingLevel: number;
+  understanding: number;
   ingredients: Array<{
     id: string;
     count: number;
@@ -71,6 +75,7 @@ export type SpiritVein = BaseContent & {
   cycleSeconds: number;
   stability: number;
   level: number;
+  experience: number;
 };
 
 export type GeneratedContent = Technique | Material | PillRecipe | SpiritVein;
@@ -92,7 +97,9 @@ export type ActorStatus =
   | "cultivating"
   | "exploring"
   | "identifying"
-  | "gathering_vein";
+  | "gathering_vein"
+  | "fighting"
+  | "alchemy";
 
 export type ActorCard = {
   id: string;
@@ -113,8 +120,22 @@ export type NpcState = {
   identifyCount: number;
 };
 
+export type MonsterState = {
+  id: string;
+  name: string;
+  realm: Realm;
+  rarity: Rarity;
+  maxHp: number;
+  hp: number;
+  stoneRewardMin: number;
+  stoneRewardMax: number;
+  materialDropChance: number;
+};
+
 export type SlotType =
   | "cultivation"
+  | "combat"
+  | "alchemy"
   | "explore_material"
   | "explore_recipe"
   | "explore_technique"
@@ -131,6 +152,7 @@ export type SlotState = {
   actorIds?: string[];
   itemId?: string;
   itemIds?: string[];
+  consumedMaterials?: Record<string, number>;
   startedAt?: number;
   startedAtByActorId?: Record<string, number>;
   cycleMs: number;
@@ -187,6 +209,8 @@ export type GameData = {
   slots: SlotState[];
   unknownItems: UnknownItem[];
   npcs: Record<NpcId, NpcState>;
+  monster: MonsterState;
+  monsterKillCount: number;
   maxActiveActors: number;
   drawCount: number;
   lastDraw?: DrawResult;

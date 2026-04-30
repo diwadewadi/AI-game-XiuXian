@@ -9,6 +9,7 @@ import {
   Map,
   ScrollText,
   Sparkles,
+  Sword,
   UserRound,
   Waves,
   X,
@@ -19,6 +20,7 @@ import { rarityLabels, realmConfig } from "../../game/content/balance";
 import { exploreCosts, slotOrder } from "../../game/config/slotConfig";
 import { useGameStore } from "../../game/state/gameStore";
 import { raritySellPrices } from "../../game/config/economyConfig";
+import { getCloneCount, getRefineCloneCost, maxCloneCount } from "../../game/systems/actors/cloneSystem";
 import { canSellContent, sellPriceForContent } from "../../game/systems/economy/sellSystem";
 import { activeActorIds } from "../../game/systems/slots/slotRules";
 import {
@@ -38,6 +40,9 @@ import type { DragPayload, SaleSelection, SelectedCard } from "./desk/cardDeskUt
 import type {
   ActorCard,
   GeneratedContent,
+  MonsterState,
+  Material,
+  PillRecipe,
   SlotState,
   SellTarget,
   SpiritVein,
@@ -55,6 +60,8 @@ const exploreIcons: Record<string, typeof Gem> = {
 function getSlotIcon(slot: SlotState) {
   if (slot.slotType === "cultivation") return Leaf;
   if (slot.slotType === "spirit_vein") return Waves;
+  if (slot.slotType === "combat") return Sword;
+  if (slot.slotType === "alchemy") return FlaskConical;
   if (slot.slotType.startsWith("identify_")) return CircleDotDashed;
   return exploreIcons[slot.slotType] ?? Map;
 }
@@ -135,7 +142,7 @@ function ContentCardView({
 }: {
   content: GeneratedContent;
   count?: number;
-  dragKind?: "technique" | "vein";
+  dragKind?: "technique" | "vein" | "recipe";
   selected: boolean;
   selling: boolean;
   saleSelected: boolean;
@@ -164,6 +171,10 @@ function ContentCardView({
       <div className="card-tags">
         <span className={`tag ${content.rarity}`}>{rarityLabels[content.rarity]}</span>
         <span className="tag">{contentLabel(content.type)}</span>
+        {content.type === "technique" || content.type === "spirit_vein" ? (
+          <span className="tag">Lv.{content.level}</span>
+        ) : null}
+        {content.type === "pill_recipe" ? <span className="tag">理解 Lv.{content.understandingLevel}</span> : null}
         {typeof count === "number" ? <span className="tag">x{count}</span> : null}
         {selling && sellable ? <span className="tag">售 {sellPriceForContent(content)}</span> : null}
       </div>
@@ -178,6 +189,9 @@ function SlotView({
   unknownItems,
   techniques,
   veins,
+  recipes,
+  materials,
+  monster,
   now,
   selected,
   onUseSelected,
@@ -190,6 +204,9 @@ function SlotView({
   unknownItems: UnknownItem[];
   techniques: Technique[];
   veins: SpiritVein[];
+  recipes: PillRecipe[];
+  materials: Material[];
+  monster?: MonsterState;
   now: number;
   selected: SelectedCard;
   onUseSelected: (slotId: string) => void;
@@ -208,9 +225,12 @@ function SlotView({
   const slotVeins = (slot.itemIds ?? [])
     .map((id) => veins.find((item) => item.id === id))
     .filter((item): item is SpiritVein => Boolean(item));
+  const recipe = recipes.find((item) => item.id === slot.itemId);
+  const materialName = (id: string) => materials.find((item) => item.id === id)?.name ?? id;
   const multiCount = slot.slotType === "cultivation" || slot.slotType === "spirit_vein"
     ? (slot.itemIds?.length ?? 0)
     : 0;
+  const monsterHpPercent = monster ? Math.max(0, Math.min(100, (monster.hp / monster.maxHp) * 100)) : 0;
   const exploreCost = exploreCosts[slot.slotType];
   const selectedReady = Boolean(selected);
 
@@ -258,10 +278,31 @@ function SlotView({
       </div>
 
       <div className="slot-body">
+        {slot.slotType === "combat" && monster ? (
+          <div className="monster-panel">
+            <div className="monster-title">
+              <Sword size={15} />
+              <span>{monster.name}</span>
+              <span className={`tag ${monster.rarity}`}>{rarityLabels[monster.rarity]}</span>
+            </div>
+            <div className="monster-hp-line">
+              <span>
+                {monster.hp} / {monster.maxHp}
+              </span>
+              <div className="mini-track monster-track">
+                <div style={{ width: `${monsterHpPercent}%` }} />
+              </div>
+            </div>
+          </div>
+        ) : null}
         {slotActors.map((actor) => (
           <span className="slot-chip" key={actor.id}>{displayActorName(actor)}</span>
         ))}
         {unknown ? <span className="slot-chip">{unknownLabel(unknown.unknownType)}</span> : null}
+        {recipe ? <span className="slot-chip">{recipe.name}</span> : null}
+        {Object.entries(slot.consumedMaterials ?? {}).map(([id, count]) => (
+          <span className="slot-chip" key={id}>{materialName(id)} x{count}</span>
+        ))}
         {slotTechniques.map((technique) => (
           <span className="slot-chip" key={technique.id}>{technique.name}</span>
         ))}
@@ -274,7 +315,7 @@ function SlotView({
           </span>
         ) : null}
         {exploreCost ? <span className="slot-chip">消耗 {exploreCost}</span> : null}
-        {slotActors.length === 0 && !unknown && slotTechniques.length === 0 && slotVeins.length === 0 ? (
+        {slotActors.length === 0 && !unknown && !recipe && slotTechniques.length === 0 && slotVeins.length === 0 ? (
           <span className="slot-empty">空槽</span>
         ) : null}
       </div>
@@ -321,6 +362,8 @@ export function CardDesk() {
   const slots = useGameStore((state) => state.slots);
   const unknownItems = useGameStore((state) => state.unknownItems);
   const npcs = useGameStore((state) => state.npcs);
+  const monster = useGameStore((state) => state.monster);
+  const monsterKillCount = useGameStore((state) => state.monsterKillCount);
   const maxActiveActors = useGameStore((state) => state.maxActiveActors);
   const content = useGameStore((state) => state.generatedContent);
   const inventory = useGameStore((state) => state.inventory);
@@ -330,14 +373,18 @@ export function CardDesk() {
   const assignUnknownToSlot = useGameStore((state) => state.assignUnknownToSlot);
   const assignTechniqueToSlot = useGameStore((state) => state.assignTechniqueToSlot);
   const assignSpiritVeinToSlot = useGameStore((state) => state.assignSpiritVeinToSlot);
+  const assignRecipeToSlot = useGameStore((state) => state.assignRecipeToSlot);
   const toggleSlotAutoRepeat = useGameStore((state) => state.toggleSlotAutoRepeat);
   const sellCards = useGameStore((state) => state.sellCards);
+  const refineClone = useGameStore((state) => state.refineClone);
   const clearSlot = useGameStore((state) => state.clearSlot);
   const breakthrough = useGameStore((state) => state.breakthrough);
   const resetGame = useGameStore((state) => state.resetGame);
   const target = realmConfig[player.realm].breakthroughCultivation;
   const cultivationProgress = Math.min(100, (player.cultivation / target) * 100);
   const activeActorCount = actors.filter((actor) => actor.assignedSlotId).length;
+  const cloneCount = getCloneCount({ actors });
+  const refineCost = getRefineCloneCost(cloneCount);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -353,7 +400,7 @@ export function CardDesk() {
     const materials = content.filter((item) => item.type === "material");
     const recipes = inventory.recipeIds
       .map((id) => content.find((item) => item.id === id && item.type === "pill_recipe"))
-      .filter((item): item is GeneratedContent => Boolean(item));
+      .filter((item): item is PillRecipe => Boolean(item));
     const techniques = inventory.ownedTechniqueIds
       .map((id) => content.find((item) => item.id === id && item.type === "technique"))
       .filter((item): item is Technique => Boolean(item));
@@ -405,6 +452,7 @@ export function CardDesk() {
     if (payload.kind === "unknown") assignUnknownToSlot(payload.id, slotId);
     if (payload.kind === "technique") assignTechniqueToSlot(payload.id, slotId);
     if (payload.kind === "vein") assignSpiritVeinToSlot(payload.id, slotId);
+    if (payload.kind === "recipe") assignRecipeToSlot(payload.id, slotId);
     setSelected(null);
   };
 
@@ -456,6 +504,10 @@ export function CardDesk() {
           </strong>
         </div>
         <div>
+          <span>战斗</span>
+          <strong>{monsterKillCount} 胜</strong>
+        </div>
+        <div>
           <span>丹药</span>
           <strong>{activeEffects.length}</strong>
         </div>
@@ -466,6 +518,15 @@ export function CardDesk() {
           <div className="section-heading">
             <h2>角色</h2>
           </div>
+          <button
+            className="clone-refine-button"
+            type="button"
+            disabled={cloneCount >= maxCloneCount || player.cultivation < refineCost}
+            onClick={refineClone}
+          >
+            <Sparkles size={16} />
+            <span>{cloneCount >= maxCloneCount ? "分身已满" : `炼化分身 ${refineCost}`}</span>
+          </button>
           <div className="card-stack">
             {actors.map((actor) => (
               <ActorCardView
@@ -496,6 +557,7 @@ export function CardDesk() {
               <SlotView
                 actors={actors}
                 key={slot.id}
+                monster={slot.slotType === "combat" ? monster : undefined}
                 now={now}
                 onClear={clearSlot}
                 onDropCard={handlePayload}
@@ -504,6 +566,8 @@ export function CardDesk() {
                 selected={selected}
                 slot={slot}
                 techniques={groups.techniques}
+                recipes={groups.recipes}
+                materials={groups.materials as Material[]}
                 unknownItems={unknownItems}
                 veins={groups.veins}
               />
@@ -518,6 +582,7 @@ export function CardDesk() {
               <SlotView
                 actors={actors}
                 key={slot.id}
+                monster={undefined}
                 now={now}
                 onClear={clearSlot}
                 onDropCard={handlePayload}
@@ -526,6 +591,8 @@ export function CardDesk() {
                 selected={selected}
                 slot={slot}
                 techniques={groups.techniques}
+                recipes={groups.recipes}
+                materials={groups.materials as Material[]}
                 unknownItems={unknownItems}
                 veins={groups.veins}
               />
@@ -625,6 +692,7 @@ export function CardDesk() {
             <ContentGroup
               title="丹方"
               items={groups.recipes}
+              dragKind="recipe"
               selected={selected}
               selling={selling}
               saleKeys={saleKeys}
@@ -668,7 +736,7 @@ function ContentGroup({
   title: string;
   items: GeneratedContent[];
   counts?: Record<string, number>;
-  dragKind?: "technique" | "vein";
+  dragKind?: "technique" | "vein" | "recipe";
   selected: SelectedCard;
   selling: boolean;
   saleKeys: Set<string>;

@@ -33,6 +33,8 @@ export const techniqueSchema = baseContentSchema.extend({
   type: z.literal("technique"),
   cultivationGain: z.number().min(0),
   spiritStoneGain: z.number().min(0),
+  level: z.number().int().min(1).default(1),
+  experience: z.number().int().min(0).default(0),
   sideEffects: z.array(z.string()).default([]),
 });
 
@@ -43,6 +45,8 @@ export const materialSchema = baseContentSchema.extend({
 
 export const pillRecipeSchema = baseContentSchema.extend({
   type: z.literal("pill_recipe"),
+  understandingLevel: z.number().int().min(1).default(1),
+  understanding: z.number().int().min(0).default(0),
   ingredients: z.array(
     z.object({
       id: z.string().min(1),
@@ -64,6 +68,7 @@ export const spiritVeinSchema = baseContentSchema.extend({
   cycleSeconds: z.number().min(1),
   stability: z.number().min(1).max(100),
   level: z.number().int().min(1),
+  experience: z.number().int().min(0).default(0),
 });
 
 export const generatedContentSchema = z.discriminatedUnion("type", [

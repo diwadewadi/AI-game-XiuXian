@@ -13,6 +13,8 @@ export const exploreCosts: Partial<Record<SlotType, number>> = {
 export const slotDisplayNames: Record<SlotType, string> = {
   cultivation: "功法",
   spirit_vein: "灵脉",
+  combat: "战斗",
+  alchemy: "丹药锅",
   explore_material: "灵材探索",
   explore_recipe: "丹方探索",
   explore_technique: "功法探索",
@@ -24,12 +26,14 @@ export const slotDisplayNames: Record<SlotType, string> = {
 export const slotOrder: Record<SlotType, number> = {
   spirit_vein: 0,
   cultivation: 1,
-  explore_material: 2,
-  explore_recipe: 3,
-  explore_technique: 4,
-  explore_spirit_vein: 5,
-  identify_baicao: 6,
-  identify_xuanjian: 7,
+  combat: 2,
+  alchemy: 3,
+  explore_material: 4,
+  explore_recipe: 5,
+  explore_technique: 6,
+  explore_spirit_vein: 7,
+  identify_baicao: 8,
+  identify_xuanjian: 9,
 };
 
 export function displaySlotName(slotType: SlotType): string {

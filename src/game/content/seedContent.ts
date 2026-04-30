@@ -1,4 +1,5 @@
 import type { GameData, GeneratedContent } from "../state/gameTypes";
+import { createMonster } from "../systems/combat/combatSystem";
 
 export const seedContent: GeneratedContent[] = [
   {
@@ -9,6 +10,8 @@ export const seedContent: GeneratedContent[] = [
     rarity: "common",
     cultivationGain: 5,
     spiritStoneGain: 0,
+    level: 1,
+    experience: 0,
     sideEffects: [],
     description: "最基础的吐纳功法，适合刚踏入仙途的人。",
     source: "seed",
@@ -48,6 +51,8 @@ export const seedContent: GeneratedContent[] = [
     name: "凝气丹方",
     realmRequired: "炼气一层",
     rarity: "common",
+    understandingLevel: 1,
+    understanding: 0,
     ingredients: [
       { id: "material_qingling_grass", count: 2 },
       { id: "material_dew_crystal", count: 1 },
@@ -75,6 +80,7 @@ export const seedContent: GeneratedContent[] = [
     cycleSeconds: 14,
     stability: 90,
     level: 1,
+    experience: 0,
     description: "洞府旁的浅泉下藏着细小灵脉，适合新入道者照看凝石。",
     source: "seed",
     createdAtDraw: 0,
@@ -127,6 +133,20 @@ export function createInitialGameData(): GameData {
         name: "修炼槽",
         itemIds: ["technique_basic_breathing"],
         cycleMs: 8000,
+        status: "idle",
+      },
+      {
+        id: "slot_combat",
+        slotType: "combat",
+        name: "战斗",
+        cycleMs: 6500,
+        status: "idle",
+      },
+      {
+        id: "slot_alchemy",
+        slotType: "alchemy",
+        name: "丹药锅",
+        cycleMs: 12000,
         status: "idle",
       },
       {
@@ -195,6 +215,8 @@ export function createInitialGameData(): GameData {
         identifyCount: 0,
       },
     },
+    monster: createMonster("炼气一层", 0),
+    monsterKillCount: 0,
     maxActiveActors: 2,
     drawCount: 0,
     logs: ["你在山脚草庐中醒来，身边只有一本《小聚灵诀》和一具纸傀分身。"],

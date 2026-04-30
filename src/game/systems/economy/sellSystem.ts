@@ -1,9 +1,10 @@
 import { raritySellPrices } from "../../config/economyConfig";
+import { getProgressionSaleMultiplier } from "../progression/contentProgression";
 import type { ActorCard, GameData, GeneratedContent, SellTarget, SlotState, UnknownItem } from "../../state/gameTypes";
 
 export function sellPriceForContent(content: GeneratedContent): number {
   if (content.type === "material") return content.sellValue;
-  return raritySellPrices[content.rarity];
+  return Math.max(1, Math.round(raritySellPrices[content.rarity] * getProgressionSaleMultiplier(content)));
 }
 
 export function sellPriceForUnknown(unknown: UnknownItem): number {
@@ -71,22 +72,33 @@ export function applySellTargets(
   const slots = state.slots.map((slot) => {
     const itemIds = slot.itemIds?.filter((id) => !soldContentIds.has(id));
     const isEmptySpiritVeinSlot = slot.slotType === "spirit_vein" && (itemIds?.length ?? 0) === 0;
+    const isSoldSingleItemSlot = Boolean(slot.itemId && soldContentIds.has(slot.itemId));
+    if (isSoldSingleItemSlot && slot.consumedMaterials) {
+      for (const [id, count] of Object.entries(slot.consumedMaterials)) {
+        materialCounts[id] = (materialCounts[id] ?? 0) + count;
+      }
+    }
     return {
       ...slot,
-      itemId: slot.itemId && soldUnknownIds.has(slot.itemId) ? undefined : slot.itemId,
+      itemId: slot.itemId && (soldUnknownIds.has(slot.itemId) || soldContentIds.has(slot.itemId)) ? undefined : slot.itemId,
       itemIds,
-      actorId: isEmptySpiritVeinSlot ? undefined : slot.actorId,
-      actorIds: isEmptySpiritVeinSlot ? undefined : slot.actorIds,
-      startedAt: isEmptySpiritVeinSlot ? undefined : slot.startedAt,
-      startedAtByActorId: isEmptySpiritVeinSlot ? undefined : slot.startedAtByActorId,
-      status: isEmptySpiritVeinSlot ? "idle" : slot.status,
+      actorId: isEmptySpiritVeinSlot || isSoldSingleItemSlot ? undefined : slot.actorId,
+      actorIds: isEmptySpiritVeinSlot || isSoldSingleItemSlot ? undefined : slot.actorIds,
+      consumedMaterials: isSoldSingleItemSlot ? undefined : slot.consumedMaterials,
+      startedAt: isEmptySpiritVeinSlot || isSoldSingleItemSlot ? undefined : slot.startedAt,
+      startedAtByActorId: isEmptySpiritVeinSlot || isSoldSingleItemSlot ? undefined : slot.startedAtByActorId,
+      status: isEmptySpiritVeinSlot || isSoldSingleItemSlot ? "idle" : slot.status,
     } satisfies SlotState;
   });
   const releasedSlotIds = new Set(
     state.slots
-      .filter((slot) => slot.slotType === "spirit_vein")
-      .filter((slot) => (slot.itemIds ?? []).some((id) => soldContentIds.has(id)))
-      .filter((slot) => (slot.itemIds ?? []).filter((id) => !soldContentIds.has(id)).length === 0)
+      .filter(
+        (slot) =>
+          (slot.slotType === "spirit_vein" &&
+            (slot.itemIds ?? []).some((id) => soldContentIds.has(id)) &&
+            (slot.itemIds ?? []).filter((id) => !soldContentIds.has(id)).length === 0) ||
+          Boolean(slot.itemId && soldContentIds.has(slot.itemId)),
+      )
       .map((slot) => slot.id),
   );
 

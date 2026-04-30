@@ -3,6 +3,10 @@ import { getMaterialBuyPrice, rarityLabels } from "../../game/content/balance";
 import { useGameStore } from "../../game/state/gameStore";
 import type { Material, PillRecipe } from "../../game/state/gameTypes";
 import { getPermanentPillEffectValue } from "../../game/systems/alchemy";
+import {
+  getRecipeSuccessRate,
+  getRecipeUnderstandingThreshold,
+} from "../../game/systems/progression/contentProgression";
 
 export function AlchemyPanel() {
   const content = useGameStore((state) => state.generatedContent);
@@ -33,9 +37,11 @@ export function AlchemyPanel() {
               <div className="item-title">
                 <span>{recipe.name}</span>
                 <span className={`tag ${recipe.rarity}`}>{rarityLabels[recipe.rarity]}</span>
+                <span className="tag">理解 Lv.{recipe.understandingLevel}</span>
               </div>
               <p className="item-desc">
-                成功率 {recipe.successRate}% / {recipe.result.name}：永久 +
+                成功率 {getRecipeSuccessRate(recipe).toFixed(0)}% / 理解 {recipe.understanding}/
+                {getRecipeUnderstandingThreshold(recipe.understandingLevel, recipe.rarity)} / {recipe.result.name}：永久 +
                 {getPermanentPillEffectValue(recipe)}%
                 {recipe.result.effectType === "cultivationSpeed" ? " 修炼速度" : " 灵石获取"}
                 <br />

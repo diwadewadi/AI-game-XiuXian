@@ -1,5 +1,13 @@
 import type { DragEvent } from "react";
 import { realmConfig } from "../../../game/content/balance";
+import {
+  getContentExperienceThreshold,
+  getRecipeSuccessRate,
+  getRecipeUnderstandingThreshold,
+  getSpiritVeinStoneGain,
+  getTechniqueCultivationGain,
+} from "../../../game/systems/progression/contentProgression";
+import { getTechniqueDamageBonus } from "../../../game/systems/combat/combatSystem";
 import type {
   ActorCard,
   ContentType,
@@ -10,7 +18,7 @@ import type {
 } from "../../../game/state/gameTypes";
 
 export type DragPayload = {
-  kind: "actor" | "unknown" | "technique" | "vein";
+  kind: "actor" | "unknown" | "technique" | "vein" | "recipe";
   id: string;
 };
 
@@ -51,18 +59,20 @@ export function statusLabel(actor: ActorCard): string {
   if (actor.status === "exploring") return "探索中";
   if (actor.status === "identifying") return "请教中";
   if (actor.status === "gathering_vein") return "驻守中";
+  if (actor.status === "fighting") return "战斗中";
+  if (actor.status === "alchemy") return "炼丹中";
   return "闲置";
 }
 
 export function contentDetail(content: GeneratedContent): string {
   if (content.type === "material") return `出售 ${content.sellValue} 灵石`;
   if (content.type === "technique") {
-    return `修为 +${content.cultivationGain}`;
+    return `Lv.${content.level} 修为 +${getTechniqueCultivationGain(content).toFixed(1)} / 伤害 +${getTechniqueDamageBonus(content).toFixed(1)} / 经验 ${content.experience}/${getContentExperienceThreshold(content.level, content.rarity)}`;
   }
   if (content.type === "pill_recipe") {
-    return `成功率 ${content.successRate}% / ${content.result.name}`;
+    return `理解 Lv.${content.understandingLevel} 成功率 ${getRecipeSuccessRate(content).toFixed(0)}% / ${content.understanding}/${getRecipeUnderstandingThreshold(content.understandingLevel, content.rarity)}`;
   }
-  return `每轮 +${content.stoneGain} 灵石`;
+  return `Lv.${content.level} 每轮 +${getSpiritVeinStoneGain(content).toFixed(1)} 灵石 / 经验 ${content.experience}/${getContentExperienceThreshold(content.level, content.rarity)}`;
 }
 
 export function progressPercent(slot: SlotState, now: number): number {

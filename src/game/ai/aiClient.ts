@@ -78,6 +78,8 @@ function createTechnique(request: GenerateContentRequest): GeneratedContent {
     rarity: request.rarity,
     cultivationGain: Math.max(1, budget),
     spiritStoneGain: 0,
+    level: 1,
+    experience: 0,
     sideEffects: [],
     description: `${name}讲究以灵息牵引周天，适合${request.realm}修士打磨根基。`,
     source: "ai",
@@ -117,6 +119,8 @@ function createRecipe(request: GenerateContentRequest): GeneratedContent {
     name,
     realmRequired: request.realm,
     rarity: request.rarity,
+    understandingLevel: 1,
+    understanding: 0,
     ingredients: [
       { id: "material_qingling_grass", count: randomInt(1, 3) },
       { id: "material_dew_crystal", count: randomInt(1, 2) },
@@ -150,6 +154,7 @@ function createSpiritVein(request: GenerateContentRequest): GeneratedContent {
     cycleSeconds: randomInt(range.cycleSecondsMin, range.cycleSecondsMax),
     stability: randomInt(range.stabilityMin, range.stabilityMax),
     level: 1,
+    experience: 0,
     description: `${name}灵机温和，可安置于洞府中缓慢凝出灵石。`,
     source: "ai",
     createdAtDraw: request.drawCount,
@@ -179,6 +184,8 @@ function compactContent(content: GeneratedContent) {
       rarity: content.rarity,
       cultivationGain: content.cultivationGain,
       spiritStoneGain: content.spiritStoneGain,
+      level: content.level,
+      experience: content.experience,
       description: content.description,
     };
   }
@@ -202,6 +209,8 @@ function compactContent(content: GeneratedContent) {
       name: content.name,
       realmRequired: content.realmRequired,
       rarity: content.rarity,
+      understandingLevel: content.understandingLevel,
+      understanding: content.understanding,
       ingredients: content.ingredients,
       successRate: content.successRate,
       result: content.result,
@@ -219,6 +228,7 @@ function compactContent(content: GeneratedContent) {
     cycleSeconds: content.cycleSeconds,
     stability: content.stability,
     level: content.level,
+    experience: content.experience,
     description: content.description,
   };
 }
@@ -241,6 +251,8 @@ function buildPrompt(request: GenerateContentRequest): string {
           rarity: request.rarity,
           cultivationGain: 1,
           spiritStoneGain: 0,
+          level: 1,
+          experience: 0,
           sideEffects: [],
           description: "一句中文描述",
           source: "ai",
@@ -269,6 +281,8 @@ function buildPrompt(request: GenerateContentRequest): string {
             name: "中文丹方名",
             realmRequired: request.realm,
             rarity: request.rarity,
+            understandingLevel: 1,
+            understanding: 0,
             ingredients: [{ id: materials[0]?.id ?? "material_qingling_grass", count: 1 }],
             successRate: recipeRange.successRateMin,
             result: {
@@ -293,6 +307,7 @@ function buildPrompt(request: GenerateContentRequest): string {
               cycleSeconds: veinRange.cycleSecondsMin,
               stability: veinRange.stabilityMax,
               level: 1,
+              experience: 0,
               description: "一句中文描述",
               source: "ai",
               createdAtDraw: request.drawCount,
