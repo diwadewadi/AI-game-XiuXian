@@ -128,13 +128,20 @@ export type SlotState = {
   slotType: SlotType;
   name: string;
   actorId?: string;
+  actorIds?: string[];
   itemId?: string;
   itemIds?: string[];
   startedAt?: number;
+  startedAtByActorId?: Record<string, number>;
   cycleMs: number;
   status: "idle" | "running" | "waiting_ai" | "ready";
+  autoRepeat?: boolean;
   lastMessage?: string;
 };
+
+export type SellTarget =
+  | { kind: "content"; id: string }
+  | { kind: "unknown"; id: string };
 
 export type ActiveEffect = {
   id: string;

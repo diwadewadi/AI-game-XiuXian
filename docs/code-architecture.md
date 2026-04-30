@@ -59,11 +59,15 @@ src/
       seedContent.ts     初始存档、角色、槽位、NPC
       validators.ts      AI 内容 normalize 和数值钳制
 
+    config/
+      economyConfig.ts   鉴定费用、稀有度售价等经济常量
+      slotConfig.ts      槽位名称、排序、探索费用、槽位容量
+
     save/
       saveLocal.ts
 
     state/
-      gameStore.ts       V2 行动槽、轮转、鉴定、旧系统兼容 action
+      gameStore.ts       Zustand 编排层：存档、异步 AI、系统 action
       gameTypes.ts       卡片、槽位、未知物、NPC、内容类型
 
     systems/
@@ -71,13 +75,19 @@ src/
       breakthrough.ts
       contentPool.ts
       cultivation.ts
+      economy/
+        sellSystem.ts    出售价格、出售目标校验、出售状态变更
       lottery.ts         旧抽奖兼容
       random.ts
+      slots/
+        slotRules.ts     槽位分类、角色占用、NPC 鉴定规则
 
   ui/
     components/
       CardDesk.tsx       V2 主界面
       AiSettingsPanel.tsx
+      desk/
+        cardDeskUtils.ts 卡片桌面标签、拖拽 payload、进度计算工具
       其他 V1 面板保留为兼容组件
 ```
 
@@ -318,13 +328,19 @@ type IdentifyContentResponse = {
 
 ## UI 架构
 
-`CardDesk.tsx` 是 V2 主界面：
+`CardDesk.tsx` 是 V2 主界面组装层：
 
 - 顶部资源条：境界、修为、灵石、并行数、丹药。
 - 左侧角色卡和 NPC 好感。
 - 中间行动槽桌面。
 - 右侧未知物和内容库。
 - 底部日志。
+
+桌面界面遵循“页面组装 + 工具函数”的拆分：
+
+- `CardDesk.tsx` 负责读取 Zustand、组装布局、派发拖拽/点击 action。
+- `desk/cardDeskUtils.ts` 负责显示标签、拖拽 payload、进度百分比、出售选择 key 等纯 UI 辅助逻辑。
+- 槽位费用、排序、售价等跨 UI/系统共用常量从 `game/config/*` 读取，避免界面和 store 各维护一份。
 
 交互方式：
 

@@ -566,6 +566,11 @@ button:disabled {
   box-shadow: 0 0 0 2px rgba(95, 182, 164, 0.22);
 }
 
+.unsellable-card {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 .actor-card {
   background:
     linear-gradient(150deg, rgba(95, 182, 164, 0.16), transparent 42%),
@@ -644,6 +649,32 @@ button:disabled {
   padding: 12px;
 }
 
+.slot-area {
+  display: grid;
+  gap: 14px;
+}
+
+.npc-slot-board {
+  border-color: rgba(194, 99, 116, 0.32);
+  background:
+    linear-gradient(180deg, rgba(194, 99, 116, 0.08), rgba(244, 223, 178, 0.02)),
+    rgba(20, 24, 22, 0.72);
+}
+
+.slot-board-title {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 24px;
+}
+
+.slot-board-title h2 {
+  margin: 0;
+  color: #f2e7c8;
+  font-size: 15px;
+}
+
 .action-slot {
   min-height: 148px;
   border: 1px dashed rgba(226, 204, 154, 0.34);
@@ -691,6 +722,34 @@ button:disabled {
   gap: 8px;
 }
 
+.slot-tools,
+.library-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.auto-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  border: 1px solid rgba(213, 193, 143, 0.24);
+  border-radius: 6px;
+  color: #d8c9a7;
+  padding: 0 7px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.auto-toggle input {
+  width: 14px;
+  height: 14px;
+  accent-color: #5fb6a4;
+}
+
 .slot-body {
   display: flex;
   gap: 8px;
@@ -722,6 +781,26 @@ button:disabled {
   color: #baa987;
   font-size: 12px;
   line-height: 1.4;
+}
+
+.cycle-list {
+  display: grid;
+  gap: 8px;
+}
+
+.cycle-row {
+  display: grid;
+  grid-template-columns: minmax(56px, 82px) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  color: #cbbd9f;
+  font-size: 12px;
+}
+
+.cycle-row > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ai-wait {
@@ -765,6 +844,10 @@ button:disabled {
 }
 
 .tiny-text-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   min-height: 28px;
   padding: 0 8px;
 }
