@@ -16,6 +16,7 @@ export async function generateValidatedContent(
     contentType,
     count,
     existingNames,
+    existingContent: state.generatedContent,
     drawCount: state.drawCount + 1,
   });
 

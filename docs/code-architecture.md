@@ -2,31 +2,31 @@
 
 ## 技术栈
 
-V1 使用 Web 技术栈：
+当前原型使用 Web 技术栈：
 
 ```text
 Vite + React + TypeScript
 Zustand 管理状态
 Zod 校验 AI 返回内容
 localStorage 存档
+OpenAI 兼容接口
 ```
 
-原因：
+V2 的主体验是卡片桌面和行动槽：
 
-- 做文字/轻 UI 原型最快。
-- TypeScript 适合定义功法、材料、丹方、奖池等结构。
-- AI 返回 JSON 后可以用 Zod 做运行时校验。
-- 后续可以很容易接后端 AI API。
+```text
+角色卡 -> 行动槽 -> 自动轮转 / AI 鉴定 -> 内容入库 -> 资源成长
+```
 
 ## 架构原则
 
 核心原则：
 
 ```text
-AI 负责生成候选内容
+AI 负责生成候选内容和鉴定文本
 规则系统负责校验和平衡
 状态系统负责保存最终结果
-UI 只负责展示和触发操作
+UI 只负责展示、拖拽和触发 store action
 ```
 
 禁止：
@@ -34,7 +34,8 @@ UI 只负责展示和触发操作
 - UI 直接修改复杂游戏状态。
 - UI 直接调用 AI。
 - AI 返回内容不经校验就进入存档。
-- 每次修炼点击都调用 AI。
+- 修炼、探索、灵脉轮转等高频行为调用 AI。
+- AI 直接扣除玩家资源、突破境界或跳过非 AI 行动 CD。
 
 ## 目录结构
 
@@ -43,205 +44,300 @@ src/
   app/
     App.tsx
     main.tsx
+    styles.css
 
   game/
     ai/
-      aiClient.ts
-      generateContent.ts
+      aiClient.ts        OpenAI 兼容生成和鉴定请求
+      aiSettings.ts      浏览器本地 AI 配置
+      generateContent.ts 旧抽奖生成兼容入口
 
     content/
-      balance.ts
+      balance.ts         数值范围、境界、稀有度和灵脉范围
       ids.ts
-      schemas.ts
-      seedContent.ts
-      validators.ts
+      schemas.ts         Zod 内容 schema
+      seedContent.ts     初始存档、角色、槽位、NPC
+      validators.ts      AI 内容 normalize 和数值钳制
 
     save/
       saveLocal.ts
 
     state/
-      gameStore.ts
-      gameTypes.ts
+      gameStore.ts       V2 行动槽、轮转、鉴定、旧系统兼容 action
+      gameTypes.ts       卡片、槽位、未知物、NPC、内容类型
 
     systems/
       alchemy.ts
       breakthrough.ts
       contentPool.ts
       cultivation.ts
-      lottery.ts
+      lottery.ts         旧抽奖兼容
+      random.ts
 
   ui/
     components/
-      AlchemyPanel.tsx
-      CultivationPanel.tsx
-      LotteryPanel.tsx
-      PlayerStatus.tsx
-      TechniquePanel.tsx
+      CardDesk.tsx       V2 主界面
+      AiSettingsPanel.tsx
+      其他 V1 面板保留为兼容组件
 ```
 
-## 数据流
+## 核心数据模型
 
-### 修炼
+### 内容库
 
-```text
-玩家点击修炼
--> gameStore 调用 cultivate
--> cultivation 根据已装备功法和丹药状态计算收益
--> 返回新状态和日志
--> UI 更新
-```
-
-修炼是高频行为，必须完全本地计算。
-
-### 抽奖
-
-```text
-玩家点击抽奖
--> lottery 扣除灵石
--> 判定稀有度
--> 判定奖励类型
--> contentPool 计算候选数量
--> 根据候选数量计算新发现概率
--> 可能调用 generateContent 生成 1 个新候选
--> validators 校验并修正
--> 奖励进入玩家背包
--> UI 显示 new / known / duplicate
-```
-
-抽奖可以触发 AI，但每次只生成少量内容。
-
-### 炼丹
-
-```text
-玩家选择丹方
--> alchemy 检查材料
--> 扣除材料
--> 判定成功/失败/大成功
--> 成功时获得丹药或直接添加增益
-```
-
-V1 丹药只做：
-
-- 提升修炼速度
-- 提升灵石获取速度
-
-### 突破
-
-```text
-玩家修为达到门槛
--> breakthrough 判定成功率
--> 成功则提升境界、给灵石奖励
--> 失败则扣修为并添加经脉受损状态
-```
-
-## AI 生成边界
-
-AI 输入：
+内容库统一保存在 `generatedContent`：
 
 ```ts
-type GenerateContentRequest = {
-  realm: Realm;
-  rarity: Rarity;
-  contentType: ContentType;
-  count: number;
-  existingNames: string[];
+type GeneratedContent = Technique | Material | PillRecipe | SpiritVein;
+```
+
+V2 新增：
+
+```ts
+type SpiritVein = BaseContent & {
+  type: "spirit_vein";
+  stoneGain: number;
+  cycleSeconds: number;
+  stability: number;
+  level: number;
 };
 ```
 
-AI 输出：
-
-```ts
-type GeneratedContent = Technique | Material | PillRecipe;
-```
-
-AI 输出进入游戏前必须经过：
+所有 AI 内容进入内容库前都必须通过：
 
 ```text
 JSON 解析
 -> Zod schema 校验
 -> 境界校验
 -> 稀有度校验
--> 数值预算校验
+-> 数值范围校验
 -> id 去重
 -> normalize 修正
 ```
 
-V1 先实现一个本地 mock AI，模拟实时生成。之后替换 `aiClient.ts` 即可接真实接口。
+### 未知物
 
-## 动态奖池
-
-世界内容库保存所有 AI 生成过并通过校验的内容。
-
-抽奖时临时筛选：
-
-```text
-当前境界
-当前稀有度
-当前类型
-enabled = true
-```
-
-新发现概率由候选数量决定：
-
-| 候选数量 | 新发现概率 |
-| ---: | ---: |
-| 0-5 | 90% |
-| 6-10 | 70% |
-| 11-20 | 45% |
-| 21-40 | 25% |
-| 41-80 | 10% |
-| 80 以上 | 3% |
-
-奖励展示状态：
-
-```text
-new：新发现，本次 AI 刚生成
-known：已知机缘，来自世界内容库
-duplicate：重复获得，转化为补偿
-```
-
-## 第一阶段执行范围
-
-本次先完成：
-
-- 项目可运行。
-- 玩家状态、修炼按钮、功法收益总和。
-- 灵石获得。
-- 动态抽奖池。
-- 本地 mock AI 少量生成新内容。
-- 抽奖结果显示新发现/已知机缘/重复获得。
-- localStorage 存档。
-
-暂不接真实 AI API，先把游戏规则和接口边界跑通。
-
-## 当前代码实现
-
-当前代码已经把抽奖拆成三个池子：
-
-```text
-material：灵材池，60 灵石
-technique：功法池，160 灵石
-pill_recipe：丹方池，300 灵石
-```
-
-入口配置在：
-
-```text
-src/game/content/balance.ts
-```
-
-抽奖调用传入具体池子：
+探索不直接请求 AI，而是产出未知物：
 
 ```ts
-drawLottery(state, "technique")
+type UnknownItem = {
+  id: string;
+  unknownType: "material" | "recipe" | "technique" | "spirit_vein";
+  rarity: Rarity;
+  discoveredAtRealm: Realm;
+  discoveredFromSlotId: string;
+  hintText: string;
+  identified: false;
+};
 ```
 
-境界配置也在 `balance.ts`，当前使用：
+未知物只展示类型、稀有度和模糊描述。它不能直接使用，必须交给 NPC 鉴定。
+
+### 行动单位
+
+角色和分身都用 `ActorCard` 表示：
+
+```ts
+type ActorCard = {
+  id: string;
+  name: string;
+  kind: "main_body" | "clone";
+  realm: Realm;
+  status: ActorStatus;
+  assignedSlotId?: string;
+  efficiency: number;
+};
+```
+
+`maxActiveActors` 限制并行行动数。玩家不能无限占满所有槽位。
+
+### 行动槽
+
+所有功能入口都是槽位：
+
+```ts
+type SlotState = {
+  id: string;
+  slotType:
+    | "cultivation"
+    | "explore_material"
+    | "explore_recipe"
+    | "explore_technique"
+    | "explore_spirit_vein"
+    | "identify_baicao"
+    | "identify_xuanjian"
+    | "spirit_vein";
+  actorId?: string;
+  itemId?: string;
+  startedAt?: number;
+  cycleMs: number;
+  status: "idle" | "running" | "waiting_ai" | "ready";
+};
+```
+
+`startedAt + cycleMs` 决定本地轮转进度。页面刷新后可以从时间戳恢复进度。
+
+## 数据流
+
+### 修炼槽
 
 ```text
-炼气一层到炼气九层
-筑基初期到筑基后期
-金丹初期
+玩家拖入角色卡
+-> slot.status = running
+-> gameStore.tick 按 startedAt/cycleMs 计算进度
+-> CD 满时结算修为和少量灵石
+-> startedAt 重置，继续下一轮
 ```
 
-本地存档 key 已提升到 `xiuxian.v2.save`，避免旧存档里的旧境界名影响新版本。
+修炼完全本地计算，不调用 AI。
+
+### 探索槽
+
+```text
+玩家拖入角色卡
+-> 探索槽轮转
+-> CD 满时判定稀有度和类型
+-> 可能复用已有内容，也可能生成未知物卡
+-> startedAt 重置，继续下一轮
+```
+
+探索固定四槽：
+
+| 槽位 | 产出 |
+| --- | --- |
+| `explore_material` | 材料 / 未知材料 |
+| `explore_recipe` | 丹方 / 未知丹方 |
+| `explore_technique` | 功法 / 未知功法 |
+| `explore_spirit_vein` | 灵脉 / 未知灵脉 |
+
+探索不调用 AI，这样轮转可以高频运行。
+
+### 鉴定槽
+
+鉴定槽有两个：
+
+| 槽位 | NPC | 接受未知物 |
+| --- | --- | --- |
+| `identify_baicao` | 百草道人 | 材料、丹方 |
+| `identify_xuanjian` | 玄鉴先生 | 功法、灵脉 |
+
+流程：
+
+```text
+玩家放入角色卡和未知物卡
+-> 检查 NPC 是否匹配
+-> 扣除鉴定灵石
+-> slot.status = waiting_ai
+-> 调用 OpenAI 兼容接口
+-> AI 返回后立刻解析 JSON
+-> validators 校验并 normalize
+-> 成功则未知物移除、内容入库、NPC 好感增加
+-> 失败则释放槽位并保留未知物
+```
+
+鉴定没有固定 CD。实际等待时间就是 AI 请求返回时间。
+
+### 灵脉槽
+
+```text
+玩家把已鉴定灵脉卡拖入灵脉槽
+-> slot.status = running
+-> CD 满时按 stoneGain、level、stability 产出灵石
+-> startedAt 重置，继续下一轮
+```
+
+灵脉是稳定灵石来源。灵脉同样经过 AI 鉴定和本地校验后才能安置。
+
+## AI 边界
+
+### AI 设置
+
+`AiSettingsPanel` 允许玩家配置：
+
+- OpenAI 兼容 URL
+- API Key
+- 模型列表
+- 当前模型
+- 是否启用真实 AI
+
+配置保存在浏览器 `localStorage`，适合本地原型。正式部署时应改成后端代理。
+
+### 内容生成
+
+旧抽奖入口仍可通过 `generateContent.ts` 调用 AI 生成候选内容，主要用于兼容 V1 代码。
+
+### 鉴定生成
+
+V2 主路径是 `requestIdentifyContent`：
+
+```ts
+type IdentifyContentRequest = {
+  unknownId: string;
+  unknownType: UnknownType;
+  rarity: Rarity;
+  playerRealm: Realm;
+  npcId: "baicao" | "xuanjian";
+  npcFavor: number;
+  existingNames: string[];
+  existingContent: GeneratedContent[];
+  availableMaterials: Material[];
+  allRecipes: PillRecipe[];
+};
+```
+
+AI 必须返回结构化 JSON：
+
+```ts
+type IdentifyContentResponse = {
+  item: GeneratedContent;
+  npcMessage: string;
+  favorGain: number;
+};
+```
+
+如果真实 AI 未配置或请求失败，系统会回退到本地模拟内容，保证原型可玩。
+
+## UI 架构
+
+`CardDesk.tsx` 是 V2 主界面：
+
+- 顶部资源条：境界、修为、灵石、并行数、丹药。
+- 左侧角色卡和 NPC 好感。
+- 中间行动槽桌面。
+- 右侧未知物和内容库。
+- 底部日志。
+
+交互方式：
+
+- 桌面端支持拖拽卡片到槽位。
+- 移动端可点击卡片选中，再点击槽位放入。
+- 槽位中的清空按钮会释放卡片；AI 鉴定中不能撤下。
+
+## 存档与迁移
+
+本地存档 key：
+
+```text
+xiuxian.v2.save
+```
+
+`normalizeGameData` 会为旧存档补齐：
+
+- `actors`
+- `slots`
+- `unknownItems`
+- `npcs`
+- `maxActiveActors`
+- `inventory.spiritVeinIds`
+
+这样已有玩家存档不会因为 V2 新字段缺失直接崩溃。
+
+## 提交前检查
+
+至少运行：
+
+```powershell
+npm run build
+```
+
+构建通过后再提交。

@@ -2,6 +2,7 @@ import { BookOpen, FlaskConical, Gem } from "lucide-react";
 import { lotteryPools, rarityLabels } from "../../game/content/balance";
 import { useGameStore } from "../../game/state/gameStore";
 import type { GeneratedContent, LotteryPoolId } from "../../game/state/gameTypes";
+import { getPermanentPillEffectValue } from "../../game/systems/alchemy";
 
 function discoveryClass(discoveryState: string) {
   if (discoveryState === "new") return "new-discovery";
@@ -38,11 +39,21 @@ function RewardDetail({ reward }: { reward: GeneratedContent }) {
     );
   }
 
+  if (reward.type === "pill_recipe") {
+    return (
+      <p className="item-desc">
+      成功率 {reward.successRate}% / {reward.result.name}：永久 +
+      {getPermanentPillEffectValue(reward)}%
+      {reward.result.effectType === "cultivationSpeed" ? " 修炼速度" : " 灵石获取"}
+      <br />
+      {reward.description}
+    </p>
+    );
+  }
+
   return (
     <p className="item-desc">
-      成功率 {reward.successRate}% / {reward.result.name}：{reward.result.effectValue}%
-      {reward.result.effectType === "cultivationSpeed" ? " 修炼速度" : " 灵石获取"}，持续{" "}
-      {reward.result.durationCultivations} 次修炼
+      每轮灵石 +{reward.stoneGain} / {reward.cycleSeconds} 秒
       <br />
       {reward.description}
     </p>
@@ -78,7 +89,9 @@ export function LotteryPanel() {
           );
         })}
       </div>
-      <p className="item-desc">灵材池最便宜，功法池消耗更高，丹方池最高。各池内容越少，新发现概率越高。</p>
+      <p className="item-desc">
+        抽奖大概率发现新奖品，小概率抽到已有内容。重复内容会获得 10% 加成。
+      </p>
 
       {lastDraw ? (
         <div className="draw-result">

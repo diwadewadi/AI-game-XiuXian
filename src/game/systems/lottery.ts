@@ -40,6 +40,43 @@ function upsertContent(state: GameData, content: GeneratedContent): GameData {
   };
 }
 
+function boostByTenPercent(value: number): number {
+  return Math.max(value + 1, Math.ceil(value * 1.1));
+}
+
+function applyDuplicateBonus(content: GeneratedContent): GeneratedContent {
+  if (content.type === "technique") {
+    return {
+      ...content,
+      cultivationGain: boostByTenPercent(content.cultivationGain),
+      spiritStoneGain: content.spiritStoneGain > 0 ? boostByTenPercent(content.spiritStoneGain) : 0,
+    };
+  }
+
+  if (content.type === "material") {
+    return {
+      ...content,
+      sellValue: boostByTenPercent(content.sellValue),
+    };
+  }
+
+  if (content.type === "pill_recipe") {
+    return {
+      ...content,
+      successRate: Math.min(98, boostByTenPercent(content.successRate)),
+      result: {
+        ...content.result,
+        effectValue: boostByTenPercent(content.result.effectValue),
+      },
+    };
+  }
+
+  return {
+    ...content,
+    stoneGain: boostByTenPercent(content.stoneGain),
+  };
+}
+
 function grantReward(
   state: GameData,
   reward: GeneratedContent,
@@ -49,18 +86,22 @@ function grantReward(
 ): { state: GameData; result: DrawResult } {
   let nextState = state;
   let finalDiscoveryState = discoveryState;
-  let compensationSpiritStones = 0;
+  let finalReward = reward;
+  let duplicateBonusApplied = false;
 
   if (reward.type === "technique") {
     if (state.inventory.ownedTechniqueIds.includes(reward.id)) {
       finalDiscoveryState = "duplicate";
+      finalReward = applyDuplicateBonus(reward);
+      nextState = upsertContent(nextState, finalReward);
+      duplicateBonusApplied = true;
       nextState = {
-        ...state,
+        ...nextState,
         inventory: {
-          ...state.inventory,
+          ...nextState.inventory,
           techniqueFragments: {
-            ...state.inventory.techniqueFragments,
-            [reward.id]: (state.inventory.techniqueFragments[reward.id] ?? 0) + 1,
+            ...nextState.inventory.techniqueFragments,
+            [reward.id]: (nextState.inventory.techniqueFragments[reward.id] ?? 0) + 1,
           },
         },
       };
@@ -70,19 +111,30 @@ function grantReward(
         inventory: {
           ...state.inventory,
           ownedTechniqueIds: [...state.inventory.ownedTechniqueIds, reward.id],
+          equippedTechniqueIds: state.inventory.equippedTechniqueIds.includes(reward.id)
+            ? state.inventory.equippedTechniqueIds
+            : [...state.inventory.equippedTechniqueIds, reward.id],
         },
       };
     }
   }
 
   if (reward.type === "material") {
+    const hadMaterial = (state.inventory.materialCounts[reward.id] ?? 0) > 0;
+    if (hadMaterial) {
+      finalDiscoveryState = "duplicate";
+      finalReward = applyDuplicateBonus(reward);
+      nextState = upsertContent(nextState, finalReward);
+      duplicateBonusApplied = true;
+    }
+
     nextState = {
-      ...state,
+      ...nextState,
       inventory: {
-        ...state.inventory,
+        ...nextState.inventory,
         materialCounts: {
-          ...state.inventory.materialCounts,
-          [reward.id]: (state.inventory.materialCounts[reward.id] ?? 0) + 1,
+          ...nextState.inventory.materialCounts,
+          [reward.id]: (nextState.inventory.materialCounts[reward.id] ?? 0) + 1,
         },
       },
     };
@@ -91,13 +143,16 @@ function grantReward(
   if (reward.type === "pill_recipe") {
     if (state.inventory.recipeIds.includes(reward.id)) {
       finalDiscoveryState = "duplicate";
+      finalReward = applyDuplicateBonus(reward);
+      nextState = upsertContent(nextState, finalReward);
+      duplicateBonusApplied = true;
       nextState = {
-        ...state,
+        ...nextState,
         inventory: {
-          ...state.inventory,
+          ...nextState.inventory,
           recipePages: {
-            ...state.inventory.recipePages,
-            [reward.id]: (state.inventory.recipePages[reward.id] ?? 0) + 1,
+            ...nextState.inventory.recipePages,
+            [reward.id]: (nextState.inventory.recipePages[reward.id] ?? 0) + 1,
           },
         },
       };
@@ -112,35 +167,23 @@ function grantReward(
     }
   }
 
-  if (finalDiscoveryState === "duplicate" && reward.type !== "material") {
-    compensationSpiritStones = Math.floor(cost * 0.2);
-    nextState = {
-      ...nextState,
-      player: {
-        ...nextState.player,
-        spiritStones: nextState.player.spiritStones + compensationSpiritStones,
-      },
-    };
-  }
-
   const label =
     finalDiscoveryState === "new"
       ? "新发现"
       : finalDiscoveryState === "known"
         ? "已知机缘"
         : "重复获得";
-  const message = `${label}：${reward.name}${
-    compensationSpiritStones > 0 ? `，转化补偿 ${compensationSpiritStones} 灵石` : ""
+  const message = `${label}：${finalReward.name}${
+    duplicateBonusApplied ? "，重复感悟使它获得 10% 加成" : ""
   }。`;
 
   return {
     state: nextState,
     result: {
-      reward,
+      reward: finalReward,
       discoveryState: finalDiscoveryState,
       poolId,
       cost,
-      compensationSpiritStones,
       message,
     },
   };

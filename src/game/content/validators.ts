@@ -2,6 +2,7 @@ import type { GeneratedContent } from "../state/gameTypes";
 import {
   getMaterialSellValueRange,
   getRecipeRange,
+  getSpiritVeinRange,
   getTechniqueBudget,
 } from "./balance";
 import { generatedContentSchema } from "./schemas";
@@ -56,6 +57,20 @@ export function validateAndNormalizeContent(
       id: ingredient.id,
       count: Math.floor(clamp(ingredient.count, 1, 5)),
     }));
+  }
+
+  if (content.type === "spirit_vein") {
+    const range = getSpiritVeinRange(content.realmRequired, content.rarity);
+    content.stoneGain = Math.floor(
+      clamp(content.stoneGain, range.stoneGainMin, range.stoneGainMax),
+    );
+    content.cycleSeconds = Math.floor(
+      clamp(content.cycleSeconds, range.cycleSecondsMin, range.cycleSecondsMax),
+    );
+    content.stability = Math.floor(
+      clamp(content.stability, range.stabilityMin, range.stabilityMax),
+    );
+    content.level = Math.floor(clamp(content.level, 1, 9));
   }
 
   return content;

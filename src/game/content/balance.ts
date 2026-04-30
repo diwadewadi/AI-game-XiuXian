@@ -28,6 +28,7 @@ export const contentTypeLabels: Record<ContentType, string> = {
   technique: "功法",
   material: "炼丹材料",
   pill_recipe: "丹方",
+  spirit_vein: "灵脉",
 };
 
 type RealmConfig = {
@@ -192,12 +193,12 @@ export function canAppearInRealm(contentRealm: Realm, playerRealm: Realm): boole
 }
 
 export function getNewDiscoveryChance(candidateCount: number): number {
-  if (candidateCount <= 5) return 90;
-  if (candidateCount <= 10) return 70;
-  if (candidateCount <= 20) return 45;
-  if (candidateCount <= 40) return 25;
-  if (candidateCount <= 80) return 10;
-  return 3;
+  if (candidateCount <= 5) return 98;
+  if (candidateCount <= 10) return 95;
+  if (candidateCount <= 20) return 90;
+  if (candidateCount <= 40) return 80;
+  if (candidateCount <= 80) return 65;
+  return 45;
 }
 
 export function getTechniqueBudget(realm: Realm, rarity: Rarity): number {
@@ -210,6 +211,10 @@ export function getMaterialSellValueRange(realm: Realm, rarity: Rarity): [number
   return [Math.round(5 * realmScale * rarityScale), Math.round(20 * realmScale * rarityScale)];
 }
 
+export function getMaterialBuyPrice(sellValue: number): number {
+  return Math.max(1, Math.ceil(sellValue * 2));
+}
+
 export function getRecipeRange(realm: Realm, rarity: Rarity) {
   const rank = getRealmRank(realm);
   const rarityScale = rarityBudgetMultiplier[rarity];
@@ -220,5 +225,19 @@ export function getRecipeRange(realm: Realm, rarity: Rarity) {
     effectMax: Math.round(20 + rank * 15 + rarityScale * 10),
     durationMin: 10 + rank * 5,
     durationMax: Math.round(25 + rank * 10 + rarityScale * 5),
+  };
+}
+
+export function getSpiritVeinRange(realm: Realm, rarity: Rarity) {
+  const rank = getRealmRank(realm);
+  const rarityScale = rarityBudgetMultiplier[rarity];
+
+  return {
+    stoneGainMin: Math.round((8 + rank * 5) * rarityScale),
+    stoneGainMax: Math.round((18 + rank * 12) * rarityScale),
+    cycleSecondsMin: Math.max(10, Math.round(15 + rank * 1.5 + rarityScale * 2)),
+    cycleSecondsMax: Math.max(14, Math.round(24 + rank * 2 + rarityScale * 4)),
+    stabilityMin: Math.max(35, Math.round(88 - rank * 3 - rarityScale * 3)),
+    stabilityMax: 98,
   };
 }

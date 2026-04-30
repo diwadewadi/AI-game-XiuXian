@@ -33,11 +33,15 @@ export function cultivate(state: GameData): GameActionResult {
   const spiritStoneGain = Math.floor(baseSpiritStones * stoneMultiplier + randomStones);
 
   const activeEffects = state.activeEffects
-    .map((effect) => ({
-      ...effect,
-      remainingCultivations: effect.remainingCultivations - 1,
-    }))
-    .filter((effect) => effect.remainingCultivations > 0);
+    .map((effect) =>
+      effect.isPermanent
+        ? effect
+        : {
+            ...effect,
+            remainingCultivations: effect.remainingCultivations - 1,
+          },
+    )
+    .filter((effect) => effect.isPermanent || effect.remainingCultivations > 0);
 
   const nextDamage = Math.max(0, state.player.meridianDamageCultivations - 1);
   const nextState: GameData = {

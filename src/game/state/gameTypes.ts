@@ -15,9 +15,9 @@ export type Realm =
 
 export type Rarity = "common" | "uncommon" | "rare" | "epic" | "legendary";
 
-export type ContentType = "technique" | "material" | "pill_recipe";
+export type ContentType = "technique" | "material" | "pill_recipe" | "spirit_vein";
 
-export type LotteryPoolId = ContentType;
+export type LotteryPoolId = Exclude<ContentType, "spirit_vein">;
 
 export type DiscoveryState = "new" | "known" | "duplicate";
 
@@ -65,7 +65,75 @@ export type PillRecipe = BaseContent & {
   };
 };
 
-export type GeneratedContent = Technique | Material | PillRecipe;
+export type SpiritVein = BaseContent & {
+  type: "spirit_vein";
+  stoneGain: number;
+  cycleSeconds: number;
+  stability: number;
+  level: number;
+};
+
+export type GeneratedContent = Technique | Material | PillRecipe | SpiritVein;
+
+export type UnknownType = "material" | "recipe" | "technique" | "spirit_vein";
+
+export type UnknownItem = {
+  id: string;
+  unknownType: UnknownType;
+  rarity: Rarity;
+  discoveredAtRealm: Realm;
+  discoveredFromSlotId: string;
+  hintText: string;
+  identified: false;
+};
+
+export type ActorStatus =
+  | "idle"
+  | "cultivating"
+  | "exploring"
+  | "identifying"
+  | "gathering_vein";
+
+export type ActorCard = {
+  id: string;
+  name: string;
+  kind: "main_body" | "clone";
+  realm: Realm;
+  status: ActorStatus;
+  assignedSlotId?: string;
+  efficiency: number;
+};
+
+export type NpcId = "baicao" | "xuanjian";
+
+export type NpcState = {
+  id: NpcId;
+  name: string;
+  favor: number;
+  identifyCount: number;
+};
+
+export type SlotType =
+  | "cultivation"
+  | "explore_material"
+  | "explore_recipe"
+  | "explore_technique"
+  | "explore_spirit_vein"
+  | "identify_baicao"
+  | "identify_xuanjian"
+  | "spirit_vein";
+
+export type SlotState = {
+  id: string;
+  slotType: SlotType;
+  name: string;
+  actorId?: string;
+  itemId?: string;
+  startedAt?: number;
+  cycleMs: number;
+  status: "idle" | "running" | "waiting_ai" | "ready";
+  lastMessage?: string;
+};
 
 export type ActiveEffect = {
   id: string;
@@ -73,6 +141,7 @@ export type ActiveEffect = {
   effectType: EffectType;
   effectValue: number;
   remainingCultivations: number;
+  isPermanent?: boolean;
 };
 
 export type PlayerState = {
@@ -87,6 +156,7 @@ export type InventoryState = {
   equippedTechniqueIds: string[];
   materialCounts: Record<string, number>;
   recipeIds: string[];
+  spiritVeinIds: string[];
   techniqueFragments: Record<string, number>;
   recipePages: Record<string, number>;
 };
@@ -105,6 +175,11 @@ export type GameData = {
   inventory: InventoryState;
   activeEffects: ActiveEffect[];
   generatedContent: GeneratedContent[];
+  actors: ActorCard[];
+  slots: SlotState[];
+  unknownItems: UnknownItem[];
+  npcs: Record<NpcId, NpcState>;
+  maxActiveActors: number;
   drawCount: number;
   lastDraw?: DrawResult;
   logs: string[];

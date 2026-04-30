@@ -1,6 +1,10 @@
 import type { ActiveEffect, GameActionResult, GameData, PillRecipe } from "../state/gameTypes";
 import { randomInt, rollPercent } from "./random";
 
+export function getPermanentPillEffectValue(recipe: PillRecipe): number {
+  return Math.max(1, Math.round(recipe.result.effectValue / 10));
+}
+
 function canBrew(state: GameData, recipe: PillRecipe): boolean {
   return recipe.ingredients.every(
     (ingredient) => (state.inventory.materialCounts[ingredient.id] ?? 0) >= ingredient.count,
@@ -48,16 +52,16 @@ export function brewPill(state: GameData, recipeId: string): GameActionResult {
   }
 
   const greatSuccess = rollPercent(10);
+  const effectValue = getPermanentPillEffectValue(recipe);
   const activeEffect: ActiveEffect = {
     id: `${recipe.id}_${Date.now()}`,
     sourceName: recipe.result.name,
     effectType: recipe.result.effectType,
     effectValue: greatSuccess
-      ? Math.round(recipe.result.effectValue * 1.2)
-      : recipe.result.effectValue,
-    remainingCultivations: greatSuccess
-      ? Math.round(recipe.result.durationCultivations * 1.2)
-      : recipe.result.durationCultivations,
+      ? Math.max(1, Math.round(effectValue * 1.2))
+      : effectValue,
+    remainingCultivations: 0,
+    isPermanent: true,
   };
 
   return {
@@ -65,8 +69,8 @@ export function brewPill(state: GameData, recipeId: string): GameActionResult {
       ...baseState,
       activeEffects: [...baseState.activeEffects, activeEffect],
     },
-    message: `${greatSuccess ? "大成功！" : ""}炼成${recipe.result.name}，获得 ${activeEffect.effectValue}% ${
+    message: `${greatSuccess ? "大成功！" : ""}炼成${recipe.result.name}，永久获得 ${activeEffect.effectValue}% ${
       activeEffect.effectType === "cultivationSpeed" ? "修炼速度" : "灵石获取"
-    }加成，持续 ${activeEffect.remainingCultivations} 次修炼。`,
+    }加成。`,
   };
 }

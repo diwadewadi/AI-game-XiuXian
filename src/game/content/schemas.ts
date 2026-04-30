@@ -58,8 +58,17 @@ export const pillRecipeSchema = baseContentSchema.extend({
   }),
 });
 
+export const spiritVeinSchema = baseContentSchema.extend({
+  type: z.literal("spirit_vein"),
+  stoneGain: z.number().min(1),
+  cycleSeconds: z.number().min(1),
+  stability: z.number().min(1).max(100),
+  level: z.number().int().min(1),
+});
+
 export const generatedContentSchema = z.discriminatedUnion("type", [
   techniqueSchema,
   materialSchema,
   pillRecipeSchema,
+  spiritVeinSchema,
 ]);
