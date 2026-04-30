@@ -169,6 +169,7 @@ type SlotState = {
     | "spirit_vein";
   actorId?: string;
   itemId?: string;
+  itemIds?: string[];
   startedAt?: number;
   cycleMs: number;
   status: "idle" | "running" | "waiting_ai" | "ready";
@@ -183,13 +184,23 @@ type SlotState = {
 
 ```text
 玩家拖入角色卡
+-> 玩家可拖入最多 5 门功法
 -> slot.status = running
 -> gameStore.tick 按 startedAt/cycleMs 计算进度
--> CD 满时结算修为和少量灵石
+-> CD 满时读取修炼槽内的功法
+-> 只结算修为
 -> startedAt 重置，继续下一轮
 ```
 
 修炼完全本地计算，不调用 AI。
+
+修炼槽规则：
+
+- V2 只有一个修炼槽。
+- 修炼槽最多保存 5 门功法的 `itemIds`。
+- 修炼槽必须有 `actorId` 才会轮转。
+- 修炼收益只来自修炼槽内的功法。
+- 功法不产出灵石，灵石稳定来源迁移到灵脉槽。
 
 ### 探索槽
 
@@ -240,13 +251,21 @@ type SlotState = {
 ### 灵脉槽
 
 ```text
-玩家把已鉴定灵脉卡拖入灵脉槽
+玩家把最多 5 条已鉴定灵脉卡拖入灵脉槽
+-> 玩家拖入一个角色驻守
 -> slot.status = running
 -> CD 满时按 stoneGain、level、stability 产出灵石
 -> startedAt 重置，继续下一轮
 ```
 
 灵脉是稳定灵石来源。灵脉同样经过 AI 鉴定和本地校验后才能安置。
+
+规则：
+
+- V2 只有一个灵脉槽。
+- 灵脉槽最多保存 5 个 `itemIds`。
+- 灵脉槽必须有 `actorId` 才会轮转。
+- 单轮产出汇总槽内所有灵脉，并受驻守角色效率影响。
 
 ## AI 边界
 
@@ -329,6 +348,8 @@ xiuxian.v2.save
 - `npcs`
 - `maxActiveActors`
 - `inventory.spiritVeinIds`
+- 初始灵脉 `vein_shallow_spring`
+- 已有功法的 `spiritStoneGain` 归零
 
 这样已有玩家存档不会因为 V2 新字段缺失直接崩溃。
 

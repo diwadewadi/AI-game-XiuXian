@@ -69,8 +69,6 @@ function uniqueName(existingNames: string[], roots: string[]): string {
 function createTechnique(request: GenerateContentRequest): GeneratedContent {
   const name = uniqueName(request.existingNames, techniqueRoots);
   const budget = getTechniqueBudget(request.realm, request.rarity);
-  const spiritStoneGain = randomInt(0, Math.max(0, Math.floor(budget / 5)));
-  const cultivationGain = Math.max(1, budget - spiritStoneGain * 4);
 
   return {
     id: createContentId("technique", name),
@@ -78,8 +76,8 @@ function createTechnique(request: GenerateContentRequest): GeneratedContent {
     name,
     realmRequired: request.realm,
     rarity: request.rarity,
-    cultivationGain,
-    spiritStoneGain,
+    cultivationGain: Math.max(1, budget),
+    spiritStoneGain: 0,
     sideEffects: [],
     description: `${name}讲究以灵息牵引周天，适合${request.realm}修士打磨根基。`,
     source: "ai",
@@ -319,7 +317,7 @@ function buildPrompt(request: GenerateContentRequest): string {
         targetRealm: request.realm,
         targetRarity: request.rarity,
         technique:
-          "cultivationGain 与 spiritStoneGain 由你给出；spiritStoneGain 每 1 点约等于 4 点修为预算。",
+          "功法只提供修为，不产出灵石。cultivationGain 由你给出并保持在 techniqueBudget 内，spiritStoneGain 必须固定为 0。",
         techniqueBudget,
         materialSellValueRange: materialRange,
         recipeRange,
@@ -499,6 +497,8 @@ function buildIdentifyPrompt(request: IdentifyContentRequest): string {
       numericRules: {
         materialSellValueRange: materialRange,
         recipeRange,
+        technique:
+          "功法只提供修为，不产出灵石。cultivationGain 由你给出并保持在 techniqueBudget 内，spiritStoneGain 必须固定为 0。",
         techniqueBudget,
         spiritVeinRange,
         effectTypes: ["cultivationSpeed", "spiritStoneSpeed"],

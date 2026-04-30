@@ -22,7 +22,7 @@ function RewardDetail({ reward }: { reward: GeneratedContent }) {
   if (reward.type === "technique") {
     return (
       <p className="item-desc">
-        修为 +{reward.cultivationGain} / 灵石 +{reward.spiritStoneGain}
+        修为 +{reward.cultivationGain}
         <br />
         {reward.description}
       </p>

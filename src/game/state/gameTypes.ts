@@ -129,6 +129,7 @@ export type SlotState = {
   name: string;
   actorId?: string;
   itemId?: string;
+  itemIds?: string[];
   startedAt?: number;
   cycleMs: number;
   status: "idle" | "running" | "waiting_ai" | "ready";

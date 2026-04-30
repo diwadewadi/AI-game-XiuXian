@@ -30,11 +30,8 @@ export function validateAndNormalizeContent(
 
   if (content.type === "technique") {
     const budget = getTechniqueBudget(content.realmRequired, content.rarity);
-    const maxStoneGain = Math.max(0, Math.floor(budget / 4));
-    content.spiritStoneGain = Math.floor(clamp(content.spiritStoneGain, 0, maxStoneGain));
-
-    const remainingBudget = Math.max(1, budget - content.spiritStoneGain * 4);
-    content.cultivationGain = Math.floor(clamp(content.cultivationGain, 1, remainingBudget));
+    content.spiritStoneGain = 0;
+    content.cultivationGain = Math.floor(clamp(content.cultivationGain, 1, budget));
   }
 
   if (content.type === "material") {

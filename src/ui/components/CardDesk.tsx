@@ -22,12 +22,13 @@ import type {
   GeneratedContent,
   SlotState,
   SpiritVein,
+  Technique,
   UnknownItem,
   UnknownType,
 } from "../../game/state/gameTypes";
 
 type DragPayload = {
-  kind: "actor" | "unknown" | "vein";
+  kind: "actor" | "unknown" | "technique" | "vein";
   id: string;
 };
 
@@ -80,7 +81,7 @@ function statusLabel(actor: ActorCard): string {
 function contentDetail(content: GeneratedContent): string {
   if (content.type === "material") return `出售 ${content.sellValue} 灵石`;
   if (content.type === "technique") {
-    return `修为 +${content.cultivationGain} / 灵石 +${content.spiritStoneGain}`;
+    return `修为 +${content.cultivationGain}`;
   }
   if (content.type === "pill_recipe") {
     return `成功率 ${content.successRate}% / ${content.result.name}`;
@@ -164,13 +165,13 @@ function UnknownCardView({
 function ContentCardView({
   content,
   count,
-  draggableVein,
+  dragKind,
   selected,
   onSelect,
 }: {
   content: GeneratedContent;
   count?: number;
-  draggableVein?: boolean;
+  dragKind?: "technique" | "vein";
   selected: boolean;
   onSelect: () => void;
 }) {
@@ -178,11 +179,11 @@ function ContentCardView({
     <button
       className={`desk-card content-card ${selected ? "selected-card" : ""}`}
       type="button"
-      draggable={draggableVein}
+      draggable={Boolean(dragKind)}
       onClick={onSelect}
       onDragStart={(event) => {
-        if (draggableVein) {
-          event.dataTransfer.setData("application/x-xiuxian-card", cardPayload("vein", content.id));
+        if (dragKind) {
+          event.dataTransfer.setData("application/x-xiuxian-card", cardPayload(dragKind, content.id));
         }
       }}
     >
@@ -204,6 +205,7 @@ function SlotView({
   slot,
   actors,
   unknownItems,
+  techniques,
   veins,
   now,
   selected,
@@ -214,6 +216,7 @@ function SlotView({
   slot: SlotState;
   actors: ActorCard[];
   unknownItems: UnknownItem[];
+  techniques: Technique[];
   veins: SpiritVein[];
   now: number;
   selected: SelectedCard;
@@ -224,7 +227,15 @@ function SlotView({
   const Icon = getSlotIcon(slot);
   const actor = actors.find((item) => item.id === slot.actorId);
   const unknown = unknownItems.find((item) => item.id === slot.itemId);
-  const vein = veins.find((item) => item.id === slot.itemId);
+  const slotTechniques = (slot.itemIds ?? [])
+    .map((id) => techniques.find((item) => item.id === id))
+    .filter((item): item is Technique => Boolean(item));
+  const slotVeins = (slot.itemIds ?? [])
+    .map((id) => veins.find((item) => item.id === id))
+    .filter((item): item is SpiritVein => Boolean(item));
+  const multiCount = slot.slotType === "cultivation" || slot.slotType === "spirit_vein"
+    ? (slot.itemIds?.length ?? 0)
+    : 0;
   const progress = progressPercent(slot, now);
   const selectedReady = Boolean(selected);
 
@@ -260,8 +271,20 @@ function SlotView({
       <div className="slot-body">
         {actor ? <span className="slot-chip">{actor.name}</span> : null}
         {unknown ? <span className="slot-chip">{unknownLabel(unknown.unknownType)}</span> : null}
-        {vein ? <span className="slot-chip">{vein.name}</span> : null}
-        {!actor && !unknown && !vein ? <span className="slot-empty">空槽</span> : null}
+        {slotTechniques.map((technique) => (
+          <span className="slot-chip" key={technique.id}>{technique.name}</span>
+        ))}
+        {slotVeins.map((vein) => (
+          <span className="slot-chip" key={vein.id}>{vein.name}</span>
+        ))}
+        {slot.slotType === "cultivation" || slot.slotType === "spirit_vein" ? (
+          <span className="slot-chip">
+            {slot.slotType === "cultivation" ? "功法" : "灵脉"} {multiCount} / 5
+          </span>
+        ) : null}
+        {!actor && !unknown && slotTechniques.length === 0 && slotVeins.length === 0 ? (
+          <span className="slot-empty">空槽</span>
+        ) : null}
       </div>
 
       {slot.status === "waiting_ai" ? (
@@ -295,6 +318,7 @@ export function CardDesk() {
   const tick = useGameStore((state) => state.tick);
   const assignActorToSlot = useGameStore((state) => state.assignActorToSlot);
   const assignUnknownToSlot = useGameStore((state) => state.assignUnknownToSlot);
+  const assignTechniqueToSlot = useGameStore((state) => state.assignTechniqueToSlot);
   const assignSpiritVeinToSlot = useGameStore((state) => state.assignSpiritVeinToSlot);
   const clearSlot = useGameStore((state) => state.clearSlot);
   const breakthrough = useGameStore((state) => state.breakthrough);
@@ -320,7 +344,7 @@ export function CardDesk() {
       .filter((item): item is GeneratedContent => Boolean(item));
     const techniques = inventory.ownedTechniqueIds
       .map((id) => content.find((item) => item.id === id && item.type === "technique"))
-      .filter((item): item is GeneratedContent => Boolean(item));
+      .filter((item): item is Technique => Boolean(item));
     const veins = inventory.spiritVeinIds
       .map((id) => content.find((item): item is SpiritVein => item.id === id && item.type === "spirit_vein"))
       .filter((item): item is SpiritVein => Boolean(item));
@@ -331,6 +355,7 @@ export function CardDesk() {
   const handlePayload = (payload: DragPayload, slotId: string) => {
     if (payload.kind === "actor") assignActorToSlot(payload.id, slotId);
     if (payload.kind === "unknown") assignUnknownToSlot(payload.id, slotId);
+    if (payload.kind === "technique") assignTechniqueToSlot(payload.id, slotId);
     if (payload.kind === "vein") assignSpiritVeinToSlot(payload.id, slotId);
     setSelected(null);
   };
@@ -428,6 +453,7 @@ export function CardDesk() {
               onUseSelected={useSelected}
               selected={selected}
               slot={slot}
+              techniques={groups.techniques}
               unknownItems={unknownItems}
               veins={groups.veins}
             />
@@ -466,12 +492,18 @@ export function CardDesk() {
               selected={selected}
               onSelect={setSelected}
             />
-            <ContentGroup title="功法" items={groups.techniques} selected={selected} onSelect={setSelected} />
+            <ContentGroup
+              title="功法"
+              items={groups.techniques}
+              dragKind="technique"
+              selected={selected}
+              onSelect={setSelected}
+            />
             <ContentGroup title="丹方" items={groups.recipes} selected={selected} onSelect={setSelected} />
             <ContentGroup
               title="灵脉"
               items={groups.veins}
-              veinCards
+              dragKind="vein"
               selected={selected}
               onSelect={setSelected}
             />
@@ -492,14 +524,14 @@ function ContentGroup({
   title,
   items,
   counts,
-  veinCards,
+  dragKind,
   selected,
   onSelect,
 }: {
   title: string;
   items: GeneratedContent[];
   counts?: Record<string, number>;
-  veinCards?: boolean;
+  dragKind?: "technique" | "vein";
   selected: SelectedCard;
   onSelect: (card: SelectedCard) => void;
 }) {
@@ -512,10 +544,10 @@ function ContentGroup({
           <ContentCardView
             content={item}
             count={counts?.[item.id]}
-            draggableVein={veinCards}
+            dragKind={dragKind}
             key={item.id}
-            selected={selected?.kind === "vein" && selected.id === item.id}
-            onSelect={() => onSelect(veinCards ? { kind: "vein", id: item.id } : null)}
+            selected={Boolean(selected && selected.kind === dragKind && selected.id === item.id)}
+            onSelect={() => onSelect(dragKind ? { kind: dragKind, id: item.id } : null)}
           />
         ))}
       </div>

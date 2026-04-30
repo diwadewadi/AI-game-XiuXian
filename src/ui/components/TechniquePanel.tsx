@@ -28,7 +28,7 @@ export function TechniquePanel() {
                   {equipped ? <span className="tag">已装备</span> : null}
                 </div>
                 <p className="item-desc">
-                  修为 +{technique.cultivationGain} / 灵石 +{technique.spiritStoneGain}
+                  修为 +{technique.cultivationGain}
                   {fragments[technique.id] ? ` / 碎片 ${fragments[technique.id]}` : ""}
                   <br />
                   {technique.description}

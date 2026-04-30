@@ -4,12 +4,11 @@ import {
   getMaterialBuyPrice,
   rarityLabels,
   rarityWeights,
-  realmConfig,
 } from "../content/balance";
 import { validateAndNormalizeContent } from "../content/validators";
 import { requestIdentifyContent } from "../ai/aiClient";
 import { clearLocalSave, loadLocalSave, saveLocalGame } from "../save/saveLocal";
-import { createInitialGameData } from "../content/seedContent";
+import { createInitialGameData, seedContent } from "../content/seedContent";
 import type {
   ActorCard,
   ActorStatus,
@@ -41,6 +40,7 @@ type GameStore = GameData & {
   tick: (now: number) => void;
   assignActorToSlot: (actorId: string, slotId: string) => void;
   assignUnknownToSlot: (unknownId: string, slotId: string) => void;
+  assignTechniqueToSlot: (techniqueId: string, slotId: string) => void;
   assignSpiritVeinToSlot: (veinId: string, slotId: string) => void;
   clearSlot: (slotId: string) => void;
   cultivate: () => void;
@@ -62,6 +62,9 @@ const identifyCosts: Record<Rarity, number> = {
   legendary: 1000,
 };
 
+const cardSlotLimit = 5;
+const initialSpiritVeinId = "vein_shallow_spring";
+
 function appendLog(state: GameData, message: string): GameData {
   return {
     ...state,
@@ -78,17 +81,64 @@ function commitResult(result: GameActionResult): GameData {
 function normalizeGameData(data: GameData | null): GameData {
   const initial = createInitialGameData();
   if (!data) return initial;
+  const savedSlots = data.slots ?? [];
+  const savedTechniqueSlot = savedSlots.find((slot) => (slot.slotType as string) === "technique");
+  const generatedContent = [
+    ...seedContent,
+    ...(data.generatedContent ?? []).map((content) =>
+      content.type === "technique" ? { ...content, spiritStoneGain: 0 } : content,
+    ),
+  ].filter((content, index, list) => list.findIndex((item) => item.id === content.id) === index);
+  const savedSpiritVeinIds = data.inventory?.spiritVeinIds ?? [];
+  const spiritVeinIds = savedSpiritVeinIds.includes(initialSpiritVeinId)
+    ? savedSpiritVeinIds
+    : [initialSpiritVeinId, ...savedSpiritVeinIds];
+  const slots = initial.slots.map((initialSlot) => {
+    const saved = savedSlots.find((slot) => slot.id === initialSlot.id);
+    if (!saved) return initialSlot;
+
+    if (saved.slotType === "cultivation") {
+      return {
+        ...initialSlot,
+        ...saved,
+        itemIds:
+          saved.itemIds ??
+          savedTechniqueSlot?.itemIds ??
+          data.inventory?.equippedTechniqueIds ??
+          initialSlot.itemIds ??
+          [],
+      } satisfies SlotState;
+    }
+
+    if (saved.slotType === "spirit_vein") {
+      const itemIds = saved.itemIds?.length
+        ? saved.itemIds
+        : saved.itemId
+          ? [saved.itemId]
+          : initialSlot.itemIds;
+      return {
+        ...initialSlot,
+        ...saved,
+        itemIds,
+        itemId: undefined,
+        status: saved.actorId && itemIds?.length ? saved.status : itemIds?.length ? "ready" : "idle",
+      } satisfies SlotState;
+    }
+
+    return { ...initialSlot, ...saved };
+  });
 
   return {
     ...initial,
     ...data,
+    generatedContent,
     inventory: {
       ...initial.inventory,
       ...data.inventory,
-      spiritVeinIds: data.inventory?.spiritVeinIds ?? [],
+      spiritVeinIds,
     },
     actors: data.actors?.length ? data.actors : initial.actors,
-    slots: data.slots?.length ? data.slots : initial.slots,
+    slots,
     unknownItems: data.unknownItems ?? [],
     npcs: data.npcs ?? initial.npcs,
     maxActiveActors: data.maxActiveActors ?? initial.maxActiveActors,
@@ -124,7 +174,7 @@ function actorStatusForSlot(slotType: SlotType): ActorStatus {
 }
 
 function slotNeedsActor(slotType: SlotType): boolean {
-  return slotType !== "spirit_vein";
+  return Boolean(slotType);
 }
 
 function unknownTypeForExploreSlot(slotType: SlotType): UnknownType | null {
@@ -157,8 +207,14 @@ function getActor(state: GameData, actorId?: string): ActorCard | undefined {
   return state.actors.find((actor) => actor.id === actorId);
 }
 
-function getEquippedTechniques(state: GameData): Technique[] {
-  return state.inventory.equippedTechniqueIds
+function getEquippedTechniques(state: GameData, slot?: SlotState): Technique[] {
+  const cultivationSlot = slot ?? state.slots.find((item) => item.slotType === "cultivation");
+  const activeTechniqueIds =
+    cultivationSlot?.actorId && cultivationSlot.status === "running"
+      ? (cultivationSlot.itemIds ?? []).slice(0, cardSlotLimit)
+      : [];
+
+  return activeTechniqueIds
     .map((id) => state.generatedContent.find((content) => content.id === id))
     .filter((content): content is Technique => content?.type === "technique");
 }
@@ -204,9 +260,7 @@ function grantContent(state: GameData, content: GeneratedContent): GameData {
         ownedTechniqueIds: state.inventory.ownedTechniqueIds.includes(content.id)
           ? state.inventory.ownedTechniqueIds
           : [...state.inventory.ownedTechniqueIds, content.id],
-        equippedTechniqueIds: state.inventory.equippedTechniqueIds.includes(content.id)
-          ? state.inventory.equippedTechniqueIds
-          : [...state.inventory.equippedTechniqueIds, content.id],
+        equippedTechniqueIds: state.inventory.equippedTechniqueIds,
       },
     };
   }
@@ -227,22 +281,14 @@ function resolveCultivation(state: GameData, slot: SlotState): { state: GameData
   const actor = getActor(state, slot.actorId);
   if (!actor) return { state, message: "" };
 
-  const techniques = getEquippedTechniques(state);
+  const techniques = getEquippedTechniques(state, slot);
   const baseCultivation = Math.max(1, techniques.reduce((sum, item) => sum + item.cultivationGain, 0));
-  const baseSpiritStones = techniques.reduce((sum, item) => sum + item.spiritStoneGain, 0);
   const cultivationBoost = state.activeEffects
     .filter((effect) => effect.effectType === "cultivationSpeed")
     .reduce((sum, effect) => sum + effect.effectValue, 0);
-  const stoneBoost = state.activeEffects
-    .filter((effect) => effect.effectType === "spiritStoneSpeed")
-    .reduce((sum, effect) => sum + effect.effectValue, 0);
   const damagePenalty = state.player.meridianDamageCultivations > 0 ? 20 : 0;
   const cultivationMultiplier = Math.max(0.1, 1 + (cultivationBoost - damagePenalty) / 100);
-  const stoneMultiplier = Math.max(0, 1 + stoneBoost / 100);
-  const realmDrop = realmConfig[state.player.realm].randomStoneDrop;
-  const randomStones = rollPercent(realmDrop.chance) ? Math.floor(realmDrop.min + Math.random() * (realmDrop.max - realmDrop.min + 1)) : 0;
   const cultivationGain = baseCultivation * actor.efficiency * cultivationMultiplier;
-  const spiritStoneGain = Math.floor((baseSpiritStones * actor.efficiency + randomStones) * stoneMultiplier);
   const activeEffects = state.activeEffects
     .map((effect) =>
       effect.isPermanent ? effect : { ...effect, remainingCultivations: effect.remainingCultivations - 1 },
@@ -255,14 +301,11 @@ function resolveCultivation(state: GameData, slot: SlotState): { state: GameData
       player: {
         ...state.player,
         cultivation: state.player.cultivation + cultivationGain,
-        spiritStones: state.player.spiritStones + spiritStoneGain,
         meridianDamageCultivations: Math.max(0, state.player.meridianDamageCultivations - 1),
       },
       activeEffects,
     },
-    message: `${actor.name}修炼一轮，获得 ${cultivationGain.toFixed(1)} 修为${
-      spiritStoneGain > 0 ? `、${spiritStoneGain} 灵石` : ""
-    }。`,
+    message: `${actor.name}修炼一轮，获得 ${cultivationGain.toFixed(1)} 修为。`,
   };
 }
 
@@ -333,21 +376,34 @@ function resolveExplore(state: GameData, slot: SlotState): { state: GameData; me
 }
 
 function resolveSpiritVein(state: GameData, slot: SlotState): { state: GameData; message: string } {
-  const vein = state.generatedContent.find(
-    (content): content is SpiritVein => content.id === slot.itemId && content.type === "spirit_vein",
-  );
-  if (!vein) return { state, message: "" };
+  const actor = getActor(state, slot.actorId);
+  if (!actor) return { state, message: "" };
 
-  const gain = Math.max(1, Math.floor(vein.stoneGain * vein.level * (vein.stability / 100)));
+  const veins = (slot.itemIds ?? [])
+    .slice(0, cardSlotLimit)
+    .map((id) => state.generatedContent.find((content) => content.id === id))
+    .filter((content): content is SpiritVein => content?.type === "spirit_vein");
+
+  if (veins.length === 0) return { state, message: "" };
+
+  const gain = veins.reduce(
+    (sum, vein) => sum + Math.max(1, Math.floor(vein.stoneGain * vein.level * (vein.stability / 100))),
+    0,
+  );
+  const stoneBoost = state.activeEffects
+    .filter((effect) => effect.effectType === "spiritStoneSpeed")
+    .reduce((sum, effect) => sum + effect.effectValue, 0);
+  const stoneMultiplier = Math.max(0, 1 + stoneBoost / 100);
+  const finalGain = Math.max(1, Math.floor(gain * actor.efficiency * stoneMultiplier));
   return {
     state: {
       ...state,
       player: {
         ...state.player,
-        spiritStones: state.player.spiritStones + gain,
+        spiritStones: state.player.spiritStones + finalGain,
       },
     },
-    message: `${vein.name}凝出 ${gain} 灵石。`,
+    message: `${actor.name}照看 ${veins.length} 条灵脉，凝出 ${finalGain} 灵石。`,
   };
 }
 
@@ -370,17 +426,20 @@ function assignActorState(state: GameData, actorId: string, slotId: string, now:
       return {
         ...slot,
         actorId: undefined,
-        status: slot.itemId ? slot.status : "idle",
+        status: "idle",
         startedAt: undefined,
       } satisfies SlotState;
     }
 
     if (slot.id === slotId) {
-      const shouldRun = !slot.slotType.startsWith("identify_");
+      const itemCount = slot.itemIds?.length ?? (slot.itemId ? 1 : 0);
+      const shouldRun =
+        !slot.slotType.startsWith("identify_") &&
+        (slot.slotType === "spirit_vein" ? itemCount > 0 : true);
       return {
         ...slot,
         actorId,
-        status: shouldRun ? "running" : slot.itemId ? "ready" : "idle",
+        status: shouldRun ? "running" : itemCount > 0 ? "ready" : "idle",
         startedAt: shouldRun ? now : undefined,
       } satisfies SlotState;
     }
@@ -492,6 +551,55 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (nextSlot?.actorId && nextSlot.itemId) void get().startIdentify(slotId);
   },
 
+  assignTechniqueToSlot: (techniqueId: string, slotId: string) => {
+    const state = selectGameData(get());
+    const slot = state.slots.find((item) => item.id === slotId);
+    const technique = state.generatedContent.find(
+      (content): content is Technique => content.id === techniqueId && content.type === "technique",
+    );
+
+    if (!slot || slot.slotType !== "cultivation" || !technique || !state.inventory.ownedTechniqueIds.includes(techniqueId)) {
+      const nextState = appendLog(state, "功法只能安置在修炼槽。");
+      saveLocalGame(nextState);
+      set(nextState);
+      return;
+    }
+
+    const currentIds = slot.itemIds ?? [];
+    if (currentIds.includes(techniqueId)) return;
+    if (currentIds.length >= cardSlotLimit) {
+      const nextState = appendLog(state, `修炼槽最多只能安置 ${cardSlotLimit} 门功法。`);
+      saveLocalGame(nextState);
+      set(nextState);
+      return;
+    }
+
+    const nextIds = [...currentIds, techniqueId];
+    const slots = state.slots.map((item) =>
+      item.id === slotId
+        ? ({
+            ...item,
+            itemIds: nextIds,
+            status: item.actorId ? "running" : "ready",
+            startedAt: item.actorId ? (item.startedAt ?? Date.now()) : undefined,
+          } satisfies SlotState)
+        : item,
+    );
+    const nextState = appendLog(
+      {
+        ...state,
+        slots,
+        inventory: {
+          ...state.inventory,
+          equippedTechniqueIds: nextIds,
+        },
+      },
+      `${technique.name}已放入修炼槽。`,
+    );
+    saveLocalGame(nextState);
+    set(nextState);
+  },
+
   assignSpiritVeinToSlot: (veinId: string, slotId: string) => {
     const state = selectGameData(get());
     const slot = state.slots.find((item) => item.id === slotId);
@@ -506,14 +614,32 @@ export const useGameStore = create<GameStore>((set, get) => ({
       return;
     }
 
+    const currentIds = slot.itemIds ?? [];
+    if (currentIds.includes(veinId)) return;
+    if (currentIds.length >= cardSlotLimit) {
+      const nextState = appendLog(state, `灵脉槽最多只能安置 ${cardSlotLimit} 条灵脉。`);
+      saveLocalGame(nextState);
+      set(nextState);
+      return;
+    }
+
+    const nextIds = [...currentIds, veinId];
+    const cycleSeconds = Math.max(
+      ...nextIds
+        .map((id) => state.generatedContent.find((content) => content.id === id))
+        .filter((content): content is SpiritVein => content?.type === "spirit_vein")
+        .map((item) => item.cycleSeconds),
+      vein.cycleSeconds,
+    );
     const slots = state.slots.map((item) =>
       item.id === slotId
         ? {
             ...item,
-            itemId: veinId,
-            cycleMs: vein.cycleSeconds * 1000,
-            startedAt: Date.now(),
-            status: "running",
+            itemId: undefined,
+            itemIds: nextIds,
+            cycleMs: cycleSeconds * 1000,
+            startedAt: item.actorId ? Date.now() : undefined,
+            status: item.actorId ? "running" : "ready",
           } satisfies SlotState
         : item,
     );
@@ -540,6 +666,7 @@ export const useGameStore = create<GameStore>((set, get) => ({
             ...item,
             actorId: undefined,
             itemId: undefined,
+            itemIds: item.slotType === "cultivation" || item.slotType === "spirit_vein" ? [] : item.itemIds,
             startedAt: undefined,
             status: "idle",
           } satisfies SlotState)
@@ -550,7 +677,16 @@ export const useGameStore = create<GameStore>((set, get) => ({
         ? ({ ...actor, assignedSlotId: undefined, status: "idle" } satisfies ActorCard)
         : actor,
     );
-    const nextState = { ...state, slots, actors };
+    const nextState = {
+      ...state,
+      slots,
+      actors,
+      inventory: {
+        ...state.inventory,
+        equippedTechniqueIds:
+          slot.slotType === "cultivation" ? [] : state.inventory.equippedTechniqueIds,
+      },
+    };
     saveLocalGame(nextState);
     set(nextState);
   },
@@ -717,6 +853,12 @@ export const useGameStore = create<GameStore>((set, get) => ({
     if (!state.inventory.ownedTechniqueIds.includes(techniqueId)) return;
 
     const alreadyEquipped = state.inventory.equippedTechniqueIds.includes(techniqueId);
+    if (!alreadyEquipped && state.inventory.equippedTechniqueIds.length >= cardSlotLimit) {
+      const nextState = appendLog(state, `功法最多同时装备 ${cardSlotLimit} 门。`);
+      saveLocalGame(nextState);
+      set(nextState);
+      return;
+    }
     const equippedTechniqueIds = alreadyEquipped
       ? state.inventory.equippedTechniqueIds.filter((id) => id !== techniqueId)
       : [...state.inventory.equippedTechniqueIds, techniqueId];
